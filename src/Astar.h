@@ -1,32 +1,23 @@
 #pragma once
 #include <deque>
 #include <vector>
-#include "Point.h"
+#include "GridCell.h"
 
 class Astar
 {
-private:
-    struct PathNode;
-
-    std::vector<std::vector<int>> maze;
-    std::vector<Point> searchPath;
-
-    bool isInside(Point point) const;
-    bool isBlocked(Point point) const;
-    bool isCanReach(Point from, Point target, bool allowDiagonal) const;
-    std::vector<Point> getSurroundPoints(Point point, bool allowDiagonal) const;
-    int calcG(Point from, Point target) const;
-    int calcH(Point point, Point end) const;
-    int calcF(int g, int h) const;
-    std::deque<Point> reconstructPath(const std::vector<PathNode>& nodes, int endIndex) const;
-
 public:
+    using Maze = std::vector<std::vector<int>>;
     Astar();
-    explicit Astar(const std::vector<std::vector<int>>& _maze);
+    explicit Astar(const Maze& grid);
+    static Maze makeEmptyMaze();
+    void setMaze(const Maze& grid);
+    std::deque<GridCell> GetPath(GridCell startPoint, GridCell endPoint, bool allowDiagonal);
+    const std::vector<GridCell>& getSearchPath() const;
 
-    static std::vector<std::vector<int>> makeEmptyMaze();
-
-    void setMaze(const std::vector<std::vector<int>>& _maze);
-    std::deque<Point> GetPath(Point startPoint, Point endPoint, bool allowDiagonal);
-    const std::vector<Point>& getSearchPath() const;
+    // Background jobs borrow their immutable map and do not need an expansion trace.
+    static std::deque<GridCell> findPath(const Maze& grid, GridCell start, GridCell goal,
+                                         bool diagonal, std::vector<GridCell>* trace=nullptr);
+private:
+    Maze maze;
+    std::vector<GridCell> searchPath;
 };

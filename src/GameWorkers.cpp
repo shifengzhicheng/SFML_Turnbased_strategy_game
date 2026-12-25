@@ -1,18 +1,8 @@
 #include "Game.h"
 #include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdlib>
-#include <limits>
-#include <utility>
 
-using namespace sf;
-using namespace std;
 using namespace game_internal;
 
 void Game::resetWorkersForBuilding(int buildingId)
@@ -50,14 +40,6 @@ Worker* Game::findIdleWorker(int team)
     return it == workers.end() ? nullptr : &(*it);
 }
 
-Worker* Game::findAvailableWorker(int team)
-{
-    if (Worker* worker = findIdleWorker(team)) {
-        return worker;
-    }
-    return nullptr;
-}
-
 void Game::assignWorkerToBuilding(Worker& worker, Building& building)
 {
     worker.state = worker::MovingToBuild;
@@ -69,7 +51,7 @@ void Game::assignWorkerToBuilding(Worker& worker, Building& building)
     worker.moveTimer = 0.f;
 }
 
-void Game::createWorker(int team, Point point)
+void Game::createWorker(int team, GridCell point)
 {
     Worker worker;
     worker.id = nextEntityId++;
@@ -99,13 +81,13 @@ void Game::assignWorkers()
             continue;
         }
 
-        if (Worker* worker = findAvailableWorker(building.team)) {
+        if (Worker* worker = findIdleWorker(building.team)) {
             assignWorkerToBuilding(*worker, building);
         }
     }
 }
 
-void Game::updateWorkerTravel(Worker& worker, Point target, float dt)
+void Game::updateWorkerTravel(Worker& worker, GridCell target, float dt)
 {
     worker.target = target;
     worker.pathTimer += dt;
@@ -120,7 +102,7 @@ void Game::updateWorkerTravel(Worker& worker, Point target, float dt)
     }
 
     worker.moveTimer -= realtime::WorkerStepSeconds;
-    const Point next = worker.path.front();
+    const GridCell next = worker.path.front();
     worker.path.pop_front();
     if (isCellWalkableForUnit(next.x, next.y)) {
         worker.point = next;
@@ -139,15 +121,7 @@ void Game::updateWorkers(float dt)
         }
 
         Building* building = findBuildingById(worker.buildingId);
-        if (building == nullptr) {
-            worker.state = worker::Idle;
-            worker.buildingId = 0;
-            worker.path.clear();
-            worker.pendingPathRequest = 0;
-            continue;
-        }
-
-        if (building->complete) {
+        if (building == nullptr || building->complete) {
             worker.state = worker::Idle;
             worker.buildingId = 0;
             worker.path.clear();
@@ -165,8 +139,8 @@ void Game::updateWorkers(float dt)
                 worker.pendingPathRequest = 0;
                 worker.state = worker::Idle;
                 worker.buildingId = 0;
-                const sf::Vector2f pos(building->point.x * SqureSize, building->point.y * SqureSize - 10.f);
-                addFloatingText(pos, building->type == building::DefenseTower ? "Tower ready" : "Barracks ready",
+                const sf::Vector2f pos(building->point.x * config::TileSize, building->point.y * config::TileSize - 10.f);
+                addFloatingText(pos, building->type == building::DefenseTower ? "箭塔建成" : "兵营建成",
                                 building->team == PLAYER ? sf::Color(218, 255, 134) : sf::Color(149, 203, 255), 12);
                 logEvent(std::string(building->team == PLAYER ? "player" : "ai") + " completed " + buildingName(building->type)
                     + " id=" + std::to_string(building->id));

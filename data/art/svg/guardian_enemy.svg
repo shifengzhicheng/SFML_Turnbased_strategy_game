@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"
+      viewBox="0 0 96 96" role="img" aria-label="enemy guardian">
+      <defs>
+        <linearGradient id="enamel" x1="0" y1="0" x2="0.88" y2="1">
+          <stop stop-color="#9CE8FC"/><stop offset="0.27" stop-color="#5AA9CF"/>
+          <stop offset="1" stop-color="#305C7B"/>
+        </linearGradient>
+        <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0.38" stop-color="#CFD7BD"/><stop offset="0.39" stop-color="#8DA99D"/>
+          <stop offset="0.72" stop-color="#8DA99D"/><stop offset="0.73" stop-color="#456564"/>
+        </linearGradient>
+        <linearGradient id="midnight" x1="0" y1="0" x2="1" y2="1">
+          <stop stop-color="#435563"/><stop offset="1" stop-color="#152633"/>
+        </linearGradient>
+        <linearGradient id="gold" x1="0" y1="0" x2="0.8" y2="1">
+          <stop stop-color="#FFF0B1"/><stop offset="0.45" stop-color="#F5C46C"/>
+          <stop offset="1" stop-color="#A16A3D"/>
+        </linearGradient>
+        <radialGradient id="magic" cx="50%" cy="35%" r="70%">
+          <stop stop-color="#FFFFFF"/><stop offset="0.23" stop-color="#9CE8FC"/>
+          <stop offset="0.73" stop-color="#5AA9CF"/><stop offset="1" stop-color="#305C7B"/>
+        </radialGradient>
+        <filter id="softGlow" x="-45%" y="-45%" width="190%" height="190%">
+          <feGaussianBlur stdDeviation="2.5"/>
+        </filter>
+      </defs><ellipse cx="48" cy="89" rx="26" ry="4.3" fill="#0D1B21" opacity=".35"/><g transform="translate(96 0) scale(-1 1)"><g stroke="#19393C" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+      <g data-part="mantle">
+        <path d="M28 56 Q19 68 22 85 L39 90 43 70Z" fill="url(#enamel)"/>
+        <path d="M57 57 Q72 65 75 86 L59 90 53 70Z" fill="url(#enamel)"/>
+      </g>
+      <g data-part="back">
+        <path d="M31 76 L30 89 48 91 49 74Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="front">
+        <path d="M51 75 L53 90 72 90 69 73Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="body">
+        <path d="M24 42 L34 33 64 33 73 44 70 70 48 80 24 68Z" fill="url(#midnight)"/>
+        <path d="M29 42 L38 37 59 37 67 44 65 64 48 72 31 63Z" fill="url(#enamel)"/>
+        <path d="M33 43 L48 38 63 43 62 61 48 69 35 60Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="head">
+        <path d="M29 23 Q29 11 46 9 65 10 69 23 L66 38 33 38Z" fill="url(#enamel)"/>
+        <path d="M35 25 L62 24 61 35 37 35Z" fill="url(#midnight)"/>
+        <path d="M40 29 H58" stroke="url(#gold)" stroke-width="2"/>
+        <path d="M31 13 L27 2 39 11Z" fill="url(#gold)"/>
+        <path d="M66 12 L72 3 72 20Z" fill="url(#gold)"/>
+      </g>
+      <g data-part="offhand">
+        <path d="M25 41 L16 40 9 55 17 66 27 62 35 47Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="arm">
+        <path d="M72 40 L82 42 88 56 81 68 69 62 63 45Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="offhand">
+        <path d="M10 48 L31 47 37 72 26 88 9 73Z" fill="url(#enamel)"/>
+        <path d="M15 51 L28 51 32 70 25 81 14 70Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="weapon">
+        <path d="M78 47 L84 17" stroke="url(#gold)" stroke-width="6"/>
+        <path d="M77 19 L84 1 91 20 84 28Z" fill="url(#metal)"/>
+        <path d="M75 45 L89 49" stroke="url(#gold)" stroke-width="4"/>
+      </g>
+      </g><g data-part="body"><g transform="translate(48 53) scale(0.73)">
+      <path d="M0 -9 L8 0 0 10 -8 0Z" fill="url(#magic)" stroke="#152D39" stroke-width="2"/>
+      <path d="M0 -6 L2 -1 0 6 -2 -1Z" fill="#D9F2FF" opacity=".72"/>
+      </g></g></g></svg>

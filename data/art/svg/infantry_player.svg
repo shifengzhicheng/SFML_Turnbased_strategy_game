@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"
+      viewBox="0 0 96 96" role="img" aria-label="player infantry">
+      <defs>
+        <linearGradient id="enamel" x1="0" y1="0" x2="0.88" y2="1">
+          <stop stop-color="#FFC188"/><stop offset="0.27" stop-color="#D95738"/>
+          <stop offset="1" stop-color="#8B3C28"/>
+        </linearGradient>
+        <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0.38" stop-color="#CFD7BD"/><stop offset="0.39" stop-color="#8DA99D"/>
+          <stop offset="0.72" stop-color="#8DA99D"/><stop offset="0.73" stop-color="#456564"/>
+        </linearGradient>
+        <linearGradient id="midnight" x1="0" y1="0" x2="1" y2="1">
+          <stop stop-color="#435563"/><stop offset="1" stop-color="#152633"/>
+        </linearGradient>
+        <linearGradient id="gold" x1="0" y1="0" x2="0.8" y2="1">
+          <stop stop-color="#FFF0B1"/><stop offset="0.45" stop-color="#F5C46C"/>
+          <stop offset="1" stop-color="#A16A3D"/>
+        </linearGradient>
+        <radialGradient id="magic" cx="50%" cy="35%" r="70%">
+          <stop stop-color="#FFFFFF"/><stop offset="0.23" stop-color="#FFC188"/>
+          <stop offset="0.73" stop-color="#D95738"/><stop offset="1" stop-color="#8B3C28"/>
+        </radialGradient>
+        <filter id="softGlow" x="-45%" y="-45%" width="190%" height="190%">
+          <feGaussianBlur stdDeviation="2.5"/>
+        </filter>
+      </defs><ellipse cx="48" cy="89" rx="26" ry="4.3" fill="#0D1B21" opacity=".35"/><g><g stroke="#19393C" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+      <g data-part="mantle">
+        <path d="M38 56 Q25 57 25 82 L35 84 L44 60Z" fill="url(#enamel)"/>
+        <path d="M55 57 Q66 65 66 81 L57 83 L48 60Z" fill="url(#midnight)"/>
+      </g>
+      <g data-part="back">
+        <path d="M38 67 L37 83 L47 85 L49 66Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="front">
+        <path d="M49 68 L53 85 L64 84 L58 65Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="back">
+        <path d="M35 83 L47 83 L48 89 L32 89 Z" fill="#213442"/>
+      </g>
+      <g data-part="front">
+        <path d="M53 83 L65 83 L68 89 L51 89 Z" fill="#213442"/>
+      </g>
+      <g data-part="body">
+        <path d="M34 43 L60 43 L65 66 Q48 75 31 64Z" fill="url(#enamel)"/>
+        <path d="M35 45 L49 42 L62 46 L58 61 L48 68 L37 60Z" fill="url(#metal)"/>
+        <path d="M44 48 L53 48 L55 61 L49 66 L42 60Z" fill="url(#enamel)"/>
+      </g>
+      <g data-part="head">
+        <path d="M47 34 Q49 24 58 27 L61 40 56 47 41 45 36 38Z" fill="url(#metal)"/>
+        <path d="M37 36 Q36 21 47 19 Q61 20 62 34 L59 40 L37 40Z" fill="url(#enamel)"/>
+        <path d="M42 30 L60 31 60 38 42 37Z" fill="#182837"/>
+        <path d="M45 32 H56" fill="none" stroke="#D8EEED" stroke-width="2"/>
+        <path d="M46 19 Q51 8 57 16 L58 24Z" fill="url(#gold)"/>
+      </g>
+      <g data-part="offhand">
+        <path d="M34 49 L24 54 22 67 33 69 40 56Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="arm">
+        <path d="M60 49 L69 46 74 58 66 63 59 57Z" fill="url(#metal)"/>
+      </g>
+      <g data-part="weapon">
+        <path d="M71 51 L75 21" stroke="url(#metal)" stroke-width="5"/>
+        <path d="M68 23 L74 7 80 23 74 31Z" fill="url(#metal)"/>
+        <path d="M74 12 L74 25" stroke="#F8EDD1" stroke-width="2"/>
+        <path d="M66 45 L82 48" fill="none" stroke="url(#gold)" stroke-width="4"/>
+      </g>
+      <g data-part="offhand">
+        <path d="M23 47 L36 50 40 75 29 82 16 72 17 51Z" fill="url(#enamel)"/>
+        <path d="M22 52 L31 54 35 73 28 77 20 70Z" fill="none" stroke="url(#gold)" stroke-width="2"/>
+        <path d="M29 55 L31 68" stroke="#F6EAC9" stroke-width="2"/>
+      </g>
+      </g><g data-part="offhand"><g transform="translate(29 64) scale(0.55)">
+      <path d="M0 -9 L8 0 0 10 -8 0Z" fill="url(#magic)" stroke="#152D39" stroke-width="2"/>
+      <path d="M0 -6 L2 -1 0 6 -2 -1Z" fill="#F9DCBF" opacity=".72"/>
+      </g></g></g></svg>

@@ -1,484 +1,201 @@
-#include "Game.h"
-#include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
-#include "UnitRender.h"
-
+#include "Frontend.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <functional>
-#include <limits>
-#include <string>
-#include <utility>
-#include <vector>
+#include <cstdio>
+#include <stdexcept>
 
-using namespace sf;
-using namespace std;
-using namespace game_internal;
-
-void Game::Draw(sf::RenderTarget& target)
+namespace ui
 {
-    sf::RenderTarget* previous = renderTargetOverride;
-    renderTargetOverride = &target;
-    Draw();
-    renderTargetOverride = previous;
-}
-
-void Game::Draw()
-{
-    switch (gameSceneState)
+    namespace
     {
-    case SCENE_START: {
-        const sf::View defaultView = logicalView();
-        renderTarget().setView(defaultView);
-
-        sf::RectangleShape sky(sf::Vector2f(static_cast<float>(config::WindowWidth), static_cast<float>(config::WindowHeight)));
-        sky.setFillColor(sf::Color(24, 35, 31));
-        renderTarget().draw(sky);
-
-        sf::VertexArray backdropGrid(sf::Lines);
-        for (int x = 0; x <= config::WindowWidth; x += 48) {
-            backdropGrid.append(sf::Vertex(sf::Vector2f(static_cast<float>(x), 0.f), sf::Color(132, 166, 119, 16)));
-            backdropGrid.append(sf::Vertex(sf::Vector2f(static_cast<float>(x), static_cast<float>(config::WindowHeight)), sf::Color(132, 166, 119, 5)));
-        }
-        for (int y = 0; y <= config::WindowHeight; y += 48) {
-            backdropGrid.append(sf::Vertex(sf::Vector2f(0.f, static_cast<float>(y)), sf::Color(132, 166, 119, 12)));
-            backdropGrid.append(sf::Vertex(sf::Vector2f(static_cast<float>(config::WindowWidth), static_cast<float>(y)), sf::Color(132, 166, 119, 4)));
-        }
-        renderTarget().draw(backdropGrid);
-        for (int i = 0; i < 3; ++i) {
-            sf::RectangleShape laneBand(sf::Vector2f(1540.f, 54.f));
-            laneBand.setOrigin(770.f, 27.f);
-            laneBand.setPosition(694.f, 145.f + static_cast<float>(i) * 208.f);
-            laneBand.setRotation(i == 0 ? -8.f : (i == 2 ? 8.f : 0.f));
-            laneBand.setFillColor(i == 1 ? sf::Color(204, 157, 70, 18) : sf::Color(75, 135, 105, 18));
-            renderTarget().draw(laneBand);
-        }
-        for (int i = 0; i < 26; ++i) {
-            sf::RectangleShape pixel(sf::Vector2f(8.f + static_cast<float>(i % 3) * 4.f, 8.f));
-            pixel.setPosition(static_cast<float>((i * 173) % config::WindowWidth),
-                              static_cast<float>(42 + (i * 97) % 610));
-            pixel.setFillColor(i % 2 == 0 ? sf::Color(223, 178, 82, 30) : sf::Color(104, 171, 128, 26));
-            renderTarget().draw(pixel);
-        }
-
-        sf::RectangleShape horizon(sf::Vector2f(static_cast<float>(config::WindowWidth), 210.f));
-        horizon.setPosition(0.f, 510.f);
-        horizon.setFillColor(sf::Color(34, 45, 36, 210));
-        renderTarget().draw(horizon);
-
-        sf::RectangleShape heroShadow(sf::Vector2f(720.f, 360.f));
-        heroShadow.setPosition(310.f, 126.f);
-        heroShadow.setFillColor(sf::Color(8, 12, 10, 118));
-        renderTarget().draw(heroShadow);
-
-        sf::RectangleShape hero(sf::Vector2f(720.f, 360.f));
-        hero.setPosition(300.f, 112.f);
-        hero.setFillColor(sf::Color(37, 48, 43, 236));
-        hero.setOutlineColor(sf::Color(224, 171, 82, 226));
-        hero.setOutlineThickness(2.2f);
-        renderTarget().draw(hero);
-
-        sf::RectangleShape heroTop(sf::Vector2f(696.f, 4.f));
-        heroTop.setPosition(312.f, 124.f);
-        heroTop.setFillColor(sf::Color(255, 226, 142, 128));
-        renderTarget().draw(heroTop);
-
-        sf::VertexArray heroGrid(sf::Lines);
-        for (int x = 324; x <= 996; x += 48) {
-            heroGrid.append(sf::Vertex(sf::Vector2f(static_cast<float>(x), 250.f), sf::Color(164, 184, 132, 34)));
-            heroGrid.append(sf::Vertex(sf::Vector2f(static_cast<float>(x), 446.f), sf::Color(164, 184, 132, 14)));
-        }
-        for (int y = 250; y <= 446; y += 32) {
-            heroGrid.append(sf::Vertex(sf::Vector2f(324.f, static_cast<float>(y)), sf::Color(164, 184, 132, 22)));
-            heroGrid.append(sf::Vertex(sf::Vector2f(996.f, static_cast<float>(y)), sf::Color(164, 184, 132, 10)));
-        }
-        renderTarget().draw(heroGrid);
-
-        const sf::Color laneGold(255, 218, 112, 92);
-        for (int i = 0; i < 3; ++i) {
-            sf::RectangleShape laneMark(sf::Vector2f(520.f, 5.f));
-            laneMark.setOrigin(260.f, 2.5f);
-            laneMark.setPosition(660.f, 308.f + static_cast<float>(i) * 45.f);
-            laneMark.setRotation(i == 0 ? -7.f : (i == 2 ? 7.f : 0.f));
-            laneMark.setFillColor(i == 1 ? laneGold : sf::Color(122, 184, 111, 70));
-            renderTarget().draw(laneMark);
-
-            for (int step = 0; step < 6; ++step) {
-                sf::RectangleShape pip(sf::Vector2f(9.f, 9.f));
-                pip.setOrigin(4.5f, 4.5f);
-                pip.setRotation(45.f);
-                pip.setPosition(430.f + static_cast<float>(step) * 92.f,
-                                308.f + static_cast<float>(i) * 45.f
-                                    + (i == 0 ? -static_cast<float>(step) * 2.2f
-                                              : (i == 2 ? static_cast<float>(step) * 2.2f : 0.f)));
-                pip.setFillColor(i == 1 ? sf::Color(255, 231, 137, 130) : sf::Color(144, 207, 130, 82));
-                renderTarget().draw(pip);
-            }
-        }
-
-        const auto drawBaseMark = [this](sf::Vector2f pos, sf::Color color, bool rightFacing) {
-            sf::RectangleShape base(sf::Vector2f(52.f, 42.f));
-            base.setOrigin(26.f, 21.f);
-            base.setPosition(pos);
-            base.setFillColor(sf::Color(color.r, color.g, color.b, 158));
-            base.setOutlineColor(sf::Color(255, 239, 180, 148));
-            base.setOutlineThickness(1.4f);
-            renderTarget().draw(base);
-
-            sf::RectangleShape roof(sf::Vector2f(40.f, 12.f));
-            roof.setOrigin(20.f, 6.f);
-            roof.setPosition(pos + sf::Vector2f(0.f, -18.f));
-            roof.setFillColor(sf::Color(22, 28, 25, 230));
-            roof.setOutlineColor(sf::Color(color.r, color.g, color.b, 230));
-            roof.setOutlineThickness(1.2f);
-            renderTarget().draw(roof);
-
-            sf::ConvexShape flag(3);
-            const float dir = rightFacing ? 1.f : -1.f;
-            flag.setPoint(0, pos + sf::Vector2f(dir * 19.f, -34.f));
-            flag.setPoint(1, pos + sf::Vector2f(dir * 19.f, -17.f));
-            flag.setPoint(2, pos + sf::Vector2f(dir * 38.f, -26.f));
-            flag.setFillColor(color);
-            renderTarget().draw(flag);
-        };
-        drawBaseMark({370.f, 386.f}, sf::Color(218, 76, 60), true);
-        drawBaseMark({950.f, 386.f}, sf::Color(68, 132, 218), false);
-
-        sf::Text title("COMMAND LINES", myfont, 48);
-        title.setFillColor(sf::Color(255, 236, 176));
-        title.setOutlineColor(sf::Color(30, 22, 14, 220));
-        title.setOutlineThickness(2.f);
-        title.setLetterSpacing(1.25f);
-        title.setPosition(365.f, 146.f);
-        renderTarget().draw(title);
-
-        sf::Text subtitle("A 10-minute rogue RTS auto-battler", myfont, 18);
-        subtitle.setFillColor(sf::Color(206, 224, 190));
-        subtitle.setPosition(415.f, 214.f);
-        renderTarget().draw(subtitle);
-
-        const char* cards[] = {"1. Grow CMD", "2. Pick a lane", "3. Draft tactics"};
-        const char* details[] = {"income + drones", "TOP / MID / BOT", "big power spikes"};
-        for (int i = 0; i < 3; ++i) {
-            sf::RectangleShape card(sf::Vector2f(188.f, 76.f));
-            card.setPosition(368.f + static_cast<float>(i) * 204.f, 274.f);
-            card.setFillColor(sf::Color(36, 46, 40, 230));
-            card.setOutlineColor(i == 1 ? sf::Color(126, 190, 139, 210) : sf::Color(192, 141, 66, 190));
-            card.setOutlineThickness(1.4f);
-            renderTarget().draw(card);
-
-            sf::CircleShape gem(12.f, 6);
-            gem.setOrigin(12.f, 12.f);
-            gem.setPosition(card.getPosition() + sf::Vector2f(24.f, 22.f));
-            gem.setFillColor(i == 0 ? sf::Color(244, 199, 90) : (i == 1 ? sf::Color(109, 184, 138) : sf::Color(140, 184, 238)));
-            renderTarget().draw(gem);
-
-            sf::Text cardText(cards[i], myfont, 14);
-            cardText.setFillColor(sf::Color(236, 232, 202));
-            cardText.setPosition(card.getPosition() + sf::Vector2f(46.f, 15.f));
-            renderTarget().draw(cardText);
-
-            sf::Text detail(details[i], myfont, 11);
-            detail.setFillColor(sf::Color(190, 207, 174));
-            detail.setPosition(card.getPosition() + sf::Vector2f(46.f, 42.f));
-            renderTarget().draw(detail);
-        }
-
-        startBtn.setPosition(470.f, 410.f);
-        startHelpBtn.setPosition(710.f, 410.f);
-        renderTarget().draw(startBtn);
-        renderTarget().draw(startHelpBtn);
-
-        sf::Text hint("Simple loop: Economy -> Barracks -> Pick a lane -> Draft upgrades", myfont, 13);
-        hint.setFillColor(sf::Color(229, 214, 160));
-        hint.setPosition(430.f, 516.f);
-        renderTarget().draw(hint);
-
-        sf::Text noMicro("No micro-control: you build the engine, armies execute the fight.", myfont, 12);
-        noMicro.setFillColor(sf::Color(178, 207, 180));
-        noMicro.setPosition(466.f, 542.f);
-        renderTarget().draw(noMicro);
-
-        if (tutorialVisible) {
-            drawTutorialOverlay();
-        }
-        break;
-    }
-    case SCENE_GAME: {
-        const sf::View defaultView = logicalView();
-        const sf::View gameView = logicalView(currentShakeOffset());
-        renderTarget().setView(gameView);
-
-        for (const auto& tile : tiles) {
-            tile.drawGround(renderTarget(), sf::RenderStates::Default);
-        }
-
-        drawLaneGuides();
-        drawGridOverlay();
-
-        if (gameTimeSeconds >= config::EscalationStartSeconds) {
-            const auto drawCommandZone = [this](Point basePoint, sf::Color color, int pressure) {
-                const float radius = static_cast<float>(config::CommandZonePressureRadius * SqureSize);
-                const float pulse = 0.5f + 0.5f * std::sin(gameTimeSeconds * 3.2f);
-                sf::CircleShape zone(radius, 72);
-                zone.setOrigin(radius, radius);
-                zone.setPosition((basePoint.x + 1.f) * SqureSize, (basePoint.y + 1.f) * SqureSize);
-                zone.setFillColor(sf::Color(color.r, color.g, color.b, pressure > 0 ? 8 : 3));
-                zone.setOutlineColor(sf::Color(color.r, color.g, color.b,
-                    static_cast<sf::Uint8>((pressure > 0 ? 75.f : 30.f) + pulse * (pressure > 0 ? 55.f : 18.f))));
-                zone.setOutlineThickness(pressure > 0 ? 2.f : 1.f);
-                renderTarget().draw(zone);
-            };
-            drawCommandZone(Red_baseP, sf::Color(222, 83, 61),
-                            unitsNearPoint(AI, Red_baseP, config::CommandZonePressureRadius));
-            drawCommandZone(Blue_baseP, sf::Color(73, 143, 224),
-                            unitsNearPoint(PLAYER, Blue_baseP, config::CommandZonePressureRadius));
-        }
-
-        struct RenderItem
+        constexpr double pi = config::Pi;
+#ifdef __APPLE__
+        constexpr const char* fonts[] = {"PingFang SC", "PingFang SC", "Songti SC", "Avenir Next", "DIN Alternate"};
+#elif defined(_WIN32)
+        constexpr const char* fonts[] = {"Microsoft YaHei", "Microsoft YaHei", "SimSun", "Segoe UI", "Bahnschrift"};
+#else
+        constexpr const char* fonts[] = {"Noto Sans CJK SC", "Noto Sans CJK SC", "Noto Serif CJK SC", "DejaVu Sans", "DejaVu Sans"};
+#endif
+        void path(cairo_t* c, Box b, float r)
         {
-            float sortY = 0.f;
-            int sortX = 0;
-            std::function<void()> draw;
-        };
-        std::vector<RenderItem> renderItems;
-
-        for (const auto& tile : tiles) {
-            if (!tile.hasRaisedObject()) {
-                continue;
-            }
-            const auto index = tile.getIndex();
-            const MapPos* tilePtr = &tile;
-            renderItems.push_back({tile.renderSortY(), index.x, [this, tilePtr]() {
-                tilePtr->drawObject(renderTarget(), sf::RenderStates::Default);
-            }});
+            const auto [x,y] = b.position;
+            const auto [w,h] = b.size;
+            if (r <= 0) { cairo_rectangle(c,x,y,w,h); return; }
+            r = std::min(r,std::min(w,h)/2.f);
+            cairo_new_sub_path(c);
+            cairo_arc(c,x+w-r,y+r,r,-pi/2,0);
+            cairo_arc(c,x+w-r,y+h-r,r,0,pi/2);
+            cairo_arc(c,x+r,y+h-r,r,pi/2,pi);
+            cairo_arc(c,x+r,y+r,r,pi,pi*1.5);
+            cairo_close_path(c);
         }
-
-        for (const auto& node : resources) {
-            const ResourceNode* nodePtr = &node;
-            renderItems.push_back({static_cast<float>((node.point.y + 1) * SqureSize), node.point.x, [this, nodePtr]() {
-                drawResourceNode(*nodePtr);
-            }});
-        }
-
-        for (const auto& workerUnit : workers) {
-            const Worker* workerPtr = &workerUnit;
-            renderItems.push_back({static_cast<float>((workerUnit.point.y + 1) * SqureSize), workerUnit.point.x, [this, workerPtr]() {
-                drawWorkerSprite(*workerPtr);
-            }});
-        }
-
-        const auto drawBaseShield = [this](const DisMoveableUnit* base, int team) {
-            const float seconds = baseShieldSecondsForTeam(team);
-            if (base == nullptr || seconds <= 0.f) {
-                return;
-            }
-            const float pulse = 0.5f + 0.5f * std::sin(gameTimeSeconds * 8.f);
-            const sf::Color color = team == PLAYER ? sf::Color(255, 224, 112) : sf::Color(116, 184, 255);
-            sf::CircleShape shield(31.f, 56);
-            shield.setOrigin(31.f, 31.f);
-            shield.setScale(1.12f + pulse * 0.05f, 0.88f + pulse * 0.04f);
-            shield.setPosition(base->x * SqureSize + SqureSize, base->y * SqureSize + SqureSize);
-            shield.setFillColor(sf::Color(color.r, color.g, color.b, 28));
-            shield.setOutlineColor(sf::Color(color.r, color.g, color.b, static_cast<sf::Uint8>(150 + pulse * 75.f)));
-            shield.setOutlineThickness(2.2f);
-            renderTarget().draw(shield);
-        };
-        const auto drawBasePerks = [this](const DisMoveableUnit* base, int team) {
-            if (base == nullptr) {
-                return;
-            }
-            const bool show = (team == PLAYER && base->UnitState == UState::UNITCLICK)
-                || (team == AI && MosOnUnit == base);
-            if (!show) {
-                return;
-            }
-            std::string perks;
-            for (int type = 0; type < perk::Count; ++type) {
-                const int level = perkLevel(team, type);
-                if (level <= 0) {
-                    continue;
-                }
-                if (!perks.empty()) {
-                    perks += " ";
-                }
-                perks += perkShortName(type);
-                perks += std::to_string(level);
-            }
-            if (perks.empty()) {
-                perks = "no perks";
-            }
-            const int shieldSeconds = static_cast<int>(std::ceil(baseShieldSecondsForTeam(team)));
-            if (shieldSeconds > 0) {
-                perks += " Shield";
-                perks += std::to_string(shieldSeconds);
-                perks += "s";
-            }
-            const int level = team == PLAYER ? playerUpgradeLevel : aiUpgradeLevel;
-            sf::Text status("Lv" + std::to_string(level) + " " + perks, myfont, 10);
-            status.setFillColor(team == PLAYER ? sf::Color(255, 226, 142) : sf::Color(155, 203, 255));
-            status.setOutlineColor(sf::Color(31, 24, 18, 220));
-            status.setOutlineThickness(1.f);
-            status.setPosition(base->x * SqureSize - 10.f, base->y * SqureSize - 28.f);
-            renderTarget().draw(status);
-        };
-        const auto pushBase = [&](DisMoveableUnit* base, int team) {
-            if (base == nullptr) {
-                return;
-            }
-            renderItems.push_back({static_cast<float>((base->y + config::BaseFootprintSize) * SqureSize), base->x, [this, base, team, drawBaseShield, drawBasePerks]() {
-                drawBaseShield(base, team);
-                if (team == PLAYER && base->UnitState == UState::UNITCLICK) {
-                    MapPos selected(Point(base->x, base->y), true, true);
-                    renderTarget().draw(selected);
-                }
-                renderTarget().draw(*base);
-                renderTarget().draw(base->UnitText);
-                drawBasePerks(base, team);
-            }});
-        };
-        pushBase(Base_red.get(), PLAYER);
-        pushBase(Base_blue.get(), AI);
-
-        const auto pushUnit = [&](MoveableUnit* unit, sf::Color color, bool playerUnit) {
-            if (unit == nullptr) {
-                return;
-            }
-            renderItems.push_back({static_cast<float>((unit->y + 1) * SqureSize), unit->x, [this, unit, color, playerUnit]() {
-                unit_render::drawCombatCue(renderTarget(), *unit, gameTimeSeconds);
-                drawUnitBase(renderTarget(), Point(unit->x, unit->y), color);
-                if (playerUnit && unit->UnitState == UState::UNITCLICK) {
-                    MapPos selected(Point(unit->x, unit->y), tile::Choosen);
-                    renderTarget().draw(selected);
-                }
-                renderTarget().draw(*unit);
-                unit_render::drawHealthBar(renderTarget(), *unit,
-                                           unit->UnitState == UState::UNITCLICK || MosOnUnit == unit);
-            }});
-        };
-        for (const auto& u : enemys) {
-            pushUnit(u.get(), sf::Color(61, 128, 206), false);
-        }
-        for (const auto& u : myunits) {
-            pushUnit(u.get(), sf::Color(218, 76, 60), true);
-        }
-
-        std::sort(renderItems.begin(), renderItems.end(), [](const RenderItem& a, const RenderItem& b) {
-            if (a.sortY != b.sortY) {
-                return a.sortY < b.sortY;
-            }
-            return a.sortX < b.sortX;
-        });
-        for (const auto& item : renderItems) {
-            item.draw();
-        }
-
-        drawBuildings();
-
-        effects.draw(renderTarget());
-
-        renderTarget().setView(defaultView);
-        DrawSidePanel();
-        if (tutorialVisible) {
-            drawTutorialOverlay();
-        }
-        if (perkOverlayVisible) {
-            drawRewardOverlay();
-        }
-        
-        break;
     }
-    case SCEN_GAMEOVER: {
-        const sf::View defaultView = logicalView();
-        renderTarget().setView(defaultView);
 
-        sf::RectangleShape backdrop(sf::Vector2f(static_cast<float>(config::WindowWidth), static_cast<float>(config::WindowHeight)));
-        backdrop.setFillColor(gameWin ? sf::Color(30, 54, 43) : sf::Color(55, 39, 34));
-        renderTarget().draw(backdrop);
-
-        for (int laneIndex = 0; laneIndex < lane::Count; ++laneIndex) {
-            sf::RectangleShape laneBand(sf::Vector2f(1120.f, 8.f));
-            laneBand.setOrigin(560.f, 4.f);
-            laneBand.setPosition(694.f, 160.f + static_cast<float>(laneIndex) * 190.f);
-            laneBand.setRotation(laneIndex == lane::Top ? -7.f : (laneIndex == lane::Bot ? 7.f : 0.f));
-            laneBand.setFillColor(gameWin ? sf::Color(220, 183, 88, 32) : sf::Color(169, 103, 78, 36));
-            renderTarget().draw(laneBand);
-        }
-        for (int i = 0; i < 30; ++i) {
-            sf::RectangleShape marker(sf::Vector2f(8.f + static_cast<float>(i % 3) * 3.f, 8.f));
-            marker.setPosition(static_cast<float>(48 + (i * 181) % 1280),
-                               static_cast<float>(34 + (i * 103) % 640));
-            marker.setFillColor(gameWin ? sf::Color(239, 196, 102, 34) : sf::Color(210, 113, 86, 38));
-            renderTarget().draw(marker);
-        }
-
-        sf::RectangleShape panelShadow(sf::Vector2f(620.f, 344.f));
-        panelShadow.setPosition(372.f, 154.f);
-        panelShadow.setFillColor(sf::Color(8, 10, 9, 120));
-        renderTarget().draw(panelShadow);
-
-        sf::RectangleShape panel(sf::Vector2f(620.f, 344.f));
-        panel.setPosition(360.f, 140.f);
-        panel.setFillColor(sf::Color(39, 49, 43, 238));
-        panel.setOutlineColor(gameWin ? sf::Color(239, 196, 102) : sf::Color(210, 113, 86));
-        panel.setOutlineThickness(2.4f);
-        renderTarget().draw(panel);
-
-        sf::RectangleShape panelTop(sf::Vector2f(596.f, 4.f));
-        panelTop.setPosition(372.f, 154.f);
-        panelTop.setFillColor(gameWin ? sf::Color(255, 230, 142, 132) : sf::Color(255, 152, 116, 122));
-        renderTarget().draw(panelTop);
-
-        sf::Text result(gameWin ? "VICTORY" : "DEFEAT", myfont, 50);
-        result.setFillColor(gameWin ? sf::Color(255, 236, 168) : sf::Color(255, 184, 142));
-        result.setOutlineColor(sf::Color(22, 18, 14, 230));
-        result.setOutlineThickness(2.f);
-        result.setLetterSpacing(1.25f);
-        result.setPosition(gameWin ? 545.f : 560.f, 178.f);
-        renderTarget().draw(result);
-
-        const std::string summaryText = gameWin
-            ? "You destroyed the enemy base."
-            : "Your base fell. Regroup and try again.";
-        sf::Text summary(summaryText, myfont, 18);
-        summary.setFillColor(sf::Color(226, 232, 202));
-        const sf::FloatRect summaryBounds = summary.getLocalBounds();
-        summary.setOrigin(summaryBounds.left + summaryBounds.width * 0.5f, 0.f);
-        summary.setPosition(670.f, 255.f);
-        renderTarget().draw(summary);
-
-        const auto drawResultChip = [this](sf::Vector2f pos, const std::string& label, const std::string& value, sf::Color accent) {
-            sf::RectangleShape chip(sf::Vector2f(160.f, 52.f));
-            chip.setPosition(pos);
-            chip.setFillColor(sf::Color(27, 36, 32, 235));
-            chip.setOutlineColor(sf::Color(accent.r, accent.g, accent.b, 170));
-            chip.setOutlineThickness(1.3f);
-            renderTarget().draw(chip);
-
-            sf::Text labelText(label, myfont, 10);
-            labelText.setFillColor(sf::Color(183, 196, 166));
-            labelText.setPosition(pos + sf::Vector2f(12.f, 8.f));
-            renderTarget().draw(labelText);
-
-            sf::Text valueText(value, myfont, 18);
-            valueText.setFillColor(sf::Color(255, 236, 168));
-            valueText.setPosition(pos + sf::Vector2f(12.f, 24.f));
-            renderTarget().draw(valueText);
-        };
-        drawResultChip({410.f, 304.f}, "TIME", std::to_string(static_cast<int>(gameTimeSeconds)) + "s", sf::Color(239, 196, 102));
-        drawResultChip({590.f, 304.f}, "YOUR TECH", "Lv " + std::to_string(playerUpgradeLevel), sf::Color(126, 206, 142));
-        drawResultChip({770.f, 304.f}, "AI TECH", "Lv " + std::to_string(aiUpgradeLevel), sf::Color(116, 184, 255));
-
-        endGame.setPosition(550.f, 372.f);
-        renderTarget().draw(endGame);
-        break;
+    std::string clockText(float time)
+    {
+        const int t = static_cast<int>(std::max(time,0.f));
+        char out[24];
+        std::snprintf(out,sizeof(out),"%02d:%02d",t/60,t%60);
+        return out;
     }
-    default:
-        break;
+
+    const char* unitRole(int unit)
+    {
+        constexpr const char* roles[] = {"远程压制步兵","前排拦截骑兵","突袭射手与攻城车","远程拆塔，需掩护","重甲前排，吸收伤害","保护己方总部"};
+        return roles[unit];
     }
-    
+
+    Canvas::Canvas(int w, int h)
+        : image(cairo_image_surface_create(CAIRO_FORMAT_ARGB32,w,h), cairo_surface_destroy),
+          context(cairo_create(image.get()), cairo_destroy)
+    {
+        if (cairo_status(cr()) != CAIRO_STATUS_SUCCESS) throw std::runtime_error("Cannot create drawing surface");
+    }
+
+    void Canvas::color(Color c) { cairo_set_source_rgba(cr(), c.r/255., c.g/255., c.b/255., c.a/255.); }
+    void Canvas::fill(Box b, Color c, float r)
+    {
+        if (b.size.x <= 0 || b.size.y <= 0) return;
+        path(cr(),b,r); color(c); cairo_fill(cr());
+    }
+    void Canvas::border(Box b, Color c, float w, float r)
+    {
+        path(cr(),b,r); color(c); cairo_set_line_width(cr(),w); cairo_stroke(cr());
+    }
+    void Canvas::stroke(Vec a, Vec b, Color c, float w)
+    {
+        color(c); cairo_set_line_width(cr(),w);
+        cairo_move_to(cr(),a.x,a.y); cairo_line_to(cr(),b.x,b.y); cairo_stroke(cr());
+    }
+    void Canvas::poly(std::initializer_list<Vec> points, Color c)
+    {
+        for (auto p : points) cairo_line_to(cr(),p.x,p.y);
+        cairo_close_path(cr()); color(c); cairo_fill(cr());
+    }
+    void Canvas::circle(Vec p, float r, Color face, Color edge, float w)
+    {
+        cairo_arc(cr(),p.x,p.y,r,0,2*pi);
+        color(face); cairo_fill(cr());
+        if (edge.a) arc(p,r,0,2*pi,edge,w);
+    }
+    void Canvas::arc(Vec p, float r, float a, float b, Color c, float w)
+    {
+        cairo_arc(cr(),p.x,p.y,r,a,b); color(c); cairo_set_line_width(cr(),w); cairo_stroke(cr());
+    }
+    void Canvas::gradient(Box b, Color a, Color z, bool vertical)
+    {
+        const auto [x,y] = b.position;
+        auto* pattern = cairo_pattern_create_linear(x,y,vertical ? x : x+b.size.x,vertical ? y+b.size.y : y);
+        cairo_pattern_add_color_stop_rgba(pattern,0,a.r/255.,a.g/255.,a.b/255.,a.a/255.);
+        cairo_pattern_add_color_stop_rgba(pattern,1,z.r/255.,z.g/255.,z.b/255.,z.a/255.);
+        path(cr(),b,0); cairo_set_source(cr(),pattern); cairo_fill(cr()); cairo_pattern_destroy(pattern);
+    }
+    void Canvas::text(const std::string& value, float x, float y, float size, Color c, Face face, Align align, float maxWidth)
+    {
+        if (value.empty()) return;
+        cairo_save(cr());
+        cairo_select_font_face(cr(), fonts[face], CAIRO_FONT_SLANT_NORMAL,
+                               face == Body ? CAIRO_FONT_WEIGHT_NORMAL : CAIRO_FONT_WEIGHT_BOLD);
+        cairo_set_font_size(cr(),size);
+        cairo_text_extents_t bounds;
+        cairo_text_extents(cr(),value.c_str(),&bounds);
+        const float scale = maxWidth > 0 && bounds.width > maxWidth ? maxWidth / bounds.width : 1;
+        const float anchor = align == Left ? 0.f : align == Center ? .5f : 1.f;
+        cairo_translate(cr(),std::round(x - scale * (bounds.x_bearing + anchor * bounds.width)),
+                        std::round(y - bounds.y_bearing - bounds.height / 2));
+        cairo_scale(cr(),scale,1);
+        color(c); cairo_move_to(cr(),0,0); cairo_show_text(cr(),value.c_str());
+        // Cairo keeps the pen position outside the saved graphics state.
+        cairo_new_path(cr());
+        cairo_restore(cr());
+    }
+    void Canvas::blit(cairo_surface_t* source, Box b, float alpha)
+    {
+        cairo_save(cr());
+        cairo_translate(cr(),b.position.x,b.position.y);
+        cairo_scale(cr(),b.size.x / cairo_image_surface_get_width(source), b.size.y / cairo_image_surface_get_height(source));
+        cairo_set_source_surface(cr(),source,0,0);
+        cairo_paint_with_alpha(cr(),alpha);
+        cairo_restore(cr());
+    }
+
+    Frontend::Frontend(const Game& game) : g(game)
+    {
+        loadArt();
+    }
+
+    void Frontend::surface(Box b, bool active, bool enabled)
+    {
+        const bool pressed = hot(b) && hit(b,g.pressedAt);
+        canvas.fill(b,active ? (hot(b) ? paper : gold) :
+                       hot(b) ? hover : enabled ? panel : Color{21, 49, 52}, 6);
+        if (!enabled) canvas.border(b,fade(line,124),1.f,6);
+        if (pressed) canvas.fill(b,fade(ink,42),6);
+        if (hot(b)) canvas.border(b,fade(paper,145),1.4f,6);
+    }
+    void Frontend::button(Box b, const std::string& label, bool active, float size)
+    {
+        surface(b,active);
+        canvas.text(label,b.getCenter().x,b.getCenter().y,size,active ? ink : paper,Bold,Center,b.size.x-12);
+    }
+
+    void Frontend::draw(float t)
+    {
+        // Each scene starts by painting an opaque background across the
+        // entire canvas. There is no need to restore last frame's byte order.
+        uploadReady=false;
+        time = t;
+        if (g.gameSceneState == SCENE_GAME) {
+            if (g.turnBased) {
+                tacticsView();
+            } else {
+                world();
+                hud();
+                hints();
+            }
+        } else {
+            landscape();
+            if (g.gameSceneState == SCENE_START) briefing();
+            else debrief();
+        }
+        overlay();
+        if (cairo_status(canvas.cr()) != CAIRO_STATUS_SUCCESS)
+            throw std::runtime_error(cairo_status_to_string(cairo_status(canvas.cr())));
+    }
+
+    void Frontend::save(const std::string& file)
+    {
+        if (uploadReady) convertPixels(false);
+        if (cairo_surface_write_to_png(canvas.image.get(),file.c_str()) != CAIRO_STATUS_SUCCESS)
+            throw std::runtime_error("Cannot write " + file);
+    }
+
+    void Frontend::convertPixels(bool toRGBA)
+    {
+        // Reuse the opaque ARGB32 surface for upload. SFML copies it before
+        // returning. PNG capture after upload converts back exactly once.
+        auto* frame=canvas.image.get();
+        cairo_surface_flush(frame);
+        auto* bytes=cairo_image_surface_get_data(frame);
+        const std::uint32_t one=1;
+        const bool little=*reinterpret_cast<const std::uint8_t*>(&one)==1;
+        const int stride=cairo_image_surface_get_stride(frame);
+        for (int y=0;y<config::WindowHeight;++y) {
+            auto* row=bytes+y*stride;
+            if (little) {
+                for (int x=0;x<config::WindowWidth*4;x+=4) std::swap(row[x],row[x+2]);
+            } else {
+                for (int x=0;x<config::WindowWidth*4;x+=4)
+                    std::rotate(row+x,row+x+(toRGBA?1:3),row+x+4);
+            }
+        }
+        cairo_surface_mark_dirty(frame);
+        uploadReady=toRGBA;
+    }
+
+    const std::uint8_t* Frontend::pixels()
+    {
+        if (!uploadReady) convertPixels(true);
+        return cairo_image_surface_get_data(canvas.image.get());
+    }
 }

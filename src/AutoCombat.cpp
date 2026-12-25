@@ -19,26 +19,26 @@ namespace
         Global
     };
 
-    int distanceSquared(Point a, Point b)
+    int distanceSquared(GridCell a, GridCell b)
     {
         const int dx = a.x - b.x;
         const int dy = a.y - b.y;
         return dx * dx + dy * dy;
     }
 
-    bool samePoint(Point a, Point b)
+    bool samePoint(GridCell a, GridCell b)
     {
         return a.x == b.x && a.y == b.y;
     }
 
-    bool isAdjacentCardinalStep(Point a, Point b)
+    bool isAdjacentCardinalStep(GridCell a, GridCell b)
     {
         return std::abs(a.x - b.x) + std::abs(a.y - b.y) == 1;
     }
 
     int distanceSquared(const Unit& a, const Unit& b)
     {
-        return distanceSquared(Point(a.x, a.y), Point(b.x, b.y));
+        return distanceSquared(GridCell(a.x, a.y), GridCell(b.x, b.y));
     }
 
     int seekRangeForUnit(const MoveableUnit& unit)
@@ -52,7 +52,7 @@ namespace
             return config::SiegeSeekRange;
         case UName::GUARDIAN:
             return config::GuardianSeekRange;
-        case UName::INFANTARY:
+        case UName::INFANTRY:
         default:
             return config::InfantrySeekRange;
         }
@@ -76,12 +76,12 @@ namespace
             score -= 80;
         }
         if (combatBehavior(unit.unitName).role == CombatRole::Guardian) {
-            const auto& allies = unit.myteam == PLAYER ? game.myunits : game.enemys;
+            const auto& allies = unit.myteam == PLAYER ? game.playerUnits : game.enemyUnits;
             for (const auto& ally : allies) {
                 if (ally.get() == &unit || (ally->unitName != UName::SHOOTER && ally->unitName != UName::SIEGE)) {
                     continue;
                 }
-                if (distanceSquared(Point(candidate->x, candidate->y), Point(ally->x, ally->y)) <= 9) {
+                if (distanceSquared(GridCell(candidate->x, candidate->y), GridCell(ally->x, ally->y)) <= 9) {
                     score -= 45;
                     break;
                 }
@@ -123,13 +123,13 @@ namespace
 
         Unit* best = nullptr;
         if (unit.myteam == PLAYER) {
-            for (auto& enemy : game.enemys) {
+            for (auto& enemy : game.enemyUnits) {
                 best = betterTarget(game, unit, best, enemy.get(), scope);
             }
             best = betterTarget(game, unit, best, game.Base_blue.get(), scope);
         }
         else {
-            for (auto& playerUnit : game.myunits) {
+            for (auto& playerUnit : game.playerUnits) {
                 best = betterTarget(game, unit, best, playerUnit.get(), scope);
             }
             best = betterTarget(game, unit, best, game.Base_red.get(), scope);
@@ -137,7 +137,7 @@ namespace
         return best;
     }
 
-    Point fallbackEnemyBase(Game& game, MoveableUnit& unit)
+    GridCell fallbackEnemyBase(Game& game, MoveableUnit& unit)
     {
         return unit.myteam == PLAYER ? game.Blue_baseP : game.Red_baseP;
     }
@@ -147,14 +147,14 @@ namespace
         return unit.myteam == PLAYER ? game.Base_blue.get() : game.Base_red.get();
     }
 
-    Point chooseApproachPoint(Game& game, MoveableUnit& unit, Unit* target)
+    GridCell chooseApproachPoint(Game& game, MoveableUnit& unit, Unit* target)
     {
-        const Point targetPoint = target != nullptr ? Point(target->x, target->y) : fallbackEnemyBase(game, unit);
+        const GridCell targetPoint = target != nullptr ? GridCell(target->x, target->y) : fallbackEnemyBase(game, unit);
         if (target != nullptr && game.isCellWalkableForUnit(targetPoint.x, targetPoint.y)) {
             return targetPoint;
         }
 
-        Point best = Point(unit.x, unit.y);
+        GridCell best = GridCell(unit.x, unit.y);
         int bestScore = std::numeric_limits<int>::max();
         const int footprintPadding = target != nullptr ? unit_geometry::footprintSize(*target) - 1 : 0;
         const int searchRadius = std::max(2, std::min(unit.myAttackRange() + footprintPadding, 12));
@@ -164,16 +164,16 @@ namespace
                     if (!game.isCellWalkableForUnit(x, y)) {
                         continue;
                     }
-                    if (target != nullptr && !unit_geometry::isInAttackRange(Point(x, y), *target, unit.myAttackRange())) {
+                    if (target != nullptr && !unit_geometry::isInAttackRange(GridCell(x, y), *target, unit.myAttackRange())) {
                         continue;
                     }
-                    if (target == nullptr && distanceSquared(Point(x, y), targetPoint) > unit.myAttackRange() * unit.myAttackRange()) {
+                    if (target == nullptr && distanceSquared(GridCell(x, y), targetPoint) > unit.myAttackRange() * unit.myAttackRange()) {
                         continue;
                     }
-                    const int score = distanceSquared(Point(unit.x, unit.y), Point(x, y));
+                    const int score = distanceSquared(GridCell(unit.x, unit.y), GridCell(x, y));
                     if (score < bestScore) {
                         bestScore = score;
-                        best = Point(x, y);
+                        best = GridCell(x, y);
                     }
                 }
             }
@@ -184,7 +184,7 @@ namespace
         return best;
     }
 
-    void refreshPathIfNeeded(Game& game, MoveableUnit& unit, Point goal)
+    void refreshPathIfNeeded(Game& game, MoveableUnit& unit, GridCell goal)
     {
         const bool sameGoal = unit.pendingPathGoal.x == goal.x && unit.pendingPathGoal.y == goal.y;
         if (sameGoal && unit.realtimePathTimer < realtime::PathRefreshSeconds && !unit.mypath.empty()) {
@@ -206,7 +206,7 @@ namespace
         game.requestPathForUnit(unit, goal);
     }
 
-    bool tryMove(Game& game, MoveableUnit& unit, Point next)
+    bool tryMove(Game& game, MoveableUnit& unit, GridCell next)
     {
         if (!game.canUnitStepInto(unit, next)) {
             return false;
@@ -217,20 +217,20 @@ namespace
         return true;
     }
 
-    Point chooseAlternateStep(Game& game, MoveableUnit& unit, Point goal)
+    GridCell chooseAlternateStep(Game& game, MoveableUnit& unit, GridCell goal)
     {
-        const Point current(unit.x, unit.y);
+        const GridCell current(unit.x, unit.y);
         const int currentScore = distanceSquared(current, goal);
-        const std::array<Point, 4> candidates = {{
-            Point(current.x + 1, current.y),
-            Point(current.x - 1, current.y),
-            Point(current.x, current.y + 1),
-            Point(current.x, current.y - 1),
+        const std::array<GridCell, 4> candidates = {{
+            GridCell(current.x + 1, current.y),
+            GridCell(current.x - 1, current.y),
+            GridCell(current.x, current.y + 1),
+            GridCell(current.x, current.y - 1),
         }};
 
-        Point best(-1, -1);
+        GridCell best(-1, -1);
         int bestScore = std::numeric_limits<int>::max();
-        for (const Point candidate : candidates) {
+        for (const GridCell candidate : candidates) {
             if (!game.canUnitStepInto(unit, candidate)) {
                 continue;
             }
@@ -247,20 +247,20 @@ namespace
         return best;
     }
 
-    Point chooseRetreatStep(Game& game, MoveableUnit& unit, const Unit& target)
+    GridCell chooseRetreatStep(Game& game, MoveableUnit& unit, const Unit& target)
     {
-        const Point current(unit.x, unit.y);
-        const Point threat(target.x, target.y);
-        const std::array<Point, 4> candidates = {{
-            Point(current.x + 1, current.y),
-            Point(current.x - 1, current.y),
-            Point(current.x, current.y + 1),
-            Point(current.x, current.y - 1),
+        const GridCell current(unit.x, unit.y);
+        const GridCell threat(target.x, target.y);
+        const std::array<GridCell, 4> candidates = {{
+            GridCell(current.x + 1, current.y),
+            GridCell(current.x - 1, current.y),
+            GridCell(current.x, current.y + 1),
+            GridCell(current.x, current.y - 1),
         }};
 
-        Point best(-1, -1);
+        GridCell best(-1, -1);
         int bestDistance = distanceSquared(current, threat);
-        for (const Point candidate : candidates) {
+        for (const GridCell candidate : candidates) {
             if (!game.canUnitStepInto(unit, candidate)) {
                 continue;
             }
@@ -297,7 +297,13 @@ namespace
         Unit* target = finalAssault
             ? enemyBaseTarget(game, unit)
             : chooseTarget(game, unit, TargetScope::Nearby);
-        Building* buildingTarget = game.chooseBuildingTarget(unit);
+        const bool guarding = !finalAssault && game.guardRelay[unit.myteam][unit.laneIndex];
+        if (guarding && target && !unit.canAutoAttack(target)) {
+            const GridCell relay = game.laneRelays[unit.laneIndex].point;
+            if (distanceSquared(relay, GridCell(target->x, target->y)) >
+                strategy::CaptureRadiusTiles * strategy::CaptureRadiusTiles) target = nullptr;
+        }
+        Building* buildingTarget = guarding ? nullptr : game.chooseBuildingTarget(unit);
         if (game.gameTimeSeconds + 0.001f < unit.deploymentReadyTime && target == nullptr) {
             unit.UnitState = UState::UNITNORMAL;
             unit.realtimeMoveTimer = 0.f;
@@ -323,7 +329,7 @@ namespace
             const bool tooClose = distanceSquared(unit, *target) < preferredRange * preferredRange;
             if (behavior.kitesAtCloseRange && tooClose
                 && unit.realtimeMoveTimer >= unit.realtimeMoveStepSeconds()) {
-                const Point retreat = chooseRetreatStep(game, unit, *target);
+                const GridCell retreat = chooseRetreatStep(game, unit, *target);
                 if (retreat.x >= 0) {
                     unit.realtimeMoveTimer -= unit.realtimeMoveStepSeconds();
                     tryMove(game, unit, retreat);
@@ -361,15 +367,21 @@ namespace
         if (prioritizesBuilding) {
             target = nullptr;
         }
-        const Point rallyPoint = game.chooseStrategicRallyPoint(unit);
+        const GridCell rallyPoint = game.chooseStrategicRallyPoint(unit);
         if (target == nullptr && rallyPoint.x < 0) {
             target = chooseTarget(game, unit, TargetScope::Global);
         }
-        const Point goal = rallyPoint.x >= 0
+        const GridCell goal = rallyPoint.x >= 0
             ? (finalAssault ? rallyPoint : (target != nullptr ? chooseApproachPoint(game, unit, target) : rallyPoint))
             : (buildingTarget != nullptr ? game.findAttackStandPoint(unit, *buildingTarget) : chooseApproachPoint(game, unit, target));
+        if (samePoint(goal, GridCell(unit.x, unit.y))) {
+            unit.mypath.clear();
+            unit.pendingPathRequest = 0;
+            unit.UnitState = UState::UNITNORMAL;
+            return;
+        }
         refreshPathIfNeeded(game, unit, goal);
-        const Point current(unit.x, unit.y);
+        const GridCell current(unit.x, unit.y);
         while (!unit.mypath.empty() && samePoint(unit.mypath.front(), current)) {
             unit.mypath.pop_front();
         }
@@ -378,7 +390,7 @@ namespace
             return;
         }
 
-        const Point next = unit.mypath.front();
+        const GridCell next = unit.mypath.front();
         if (!isAdjacentCardinalStep(current, next)) {
             unit.mypath.clear();
             unit.realtimePathTimer = realtime::PathRefreshSeconds;
@@ -390,7 +402,7 @@ namespace
             return;
         }
 
-        const Point alternate = chooseAlternateStep(game, unit, goal);
+        const GridCell alternate = chooseAlternateStep(game, unit, goal);
         if (alternate.x >= 0 && tryMove(game, unit, alternate)) {
             // The previous path became invalid because terrain/buildings
             // changed. Step aside once, then force a fresh path next tick.
@@ -408,10 +420,10 @@ namespace realtime
 {
     void updateAutoCombat(Game& game, float dt)
     {
-        for (auto& unit : game.myunits) {
+        for (auto& unit : game.playerUnits) {
             updateUnit(game, *unit, dt);
         }
-        for (auto& unit : game.enemys) {
+        for (auto& unit : game.enemyUnits) {
             updateUnit(game, *unit, dt);
         }
     }

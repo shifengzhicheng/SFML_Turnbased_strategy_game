@@ -1,4 +1,4 @@
-#include "Button.h"
+#include "FieldUI.h"
 
 #include <SFML/Graphics.hpp>
 
@@ -15,46 +15,22 @@ namespace
         }
     }
 
-    sf::Event mouseEvent(sf::Event::EventType type, int x, int y)
-    {
-        sf::Event event{};
-        event.type = type;
-        event.mouseButton.button = sf::Mouse::Left;
-        event.mouseButton.x = x;
-        event.mouseButton.y = y;
-        return event;
-    }
 }
 
 int main()
 {
-    sf::Image image;
-    image.create(40, 20, sf::Color::White);
-    sf::Texture normal;
-    sf::Texture hover;
-    sf::Texture pressed;
-    require(normal.loadFromImage(image) && hover.loadFromImage(image) && pressed.loadFromImage(image),
-            "button test textures should load");
-
-    Button button;
-    button.setTextures(normal, hover, pressed);
-    button.setPosition(100.f, 100.f);
-
-    sf::Event moved{};
-    moved.type = sf::Event::MouseMoved;
-    require(button.checkMouse({110, 110}, moved) == HOVER,
-            "moving inside should hover the button");
-    require(button.checkMouse({110, 110}, mouseEvent(sf::Event::MouseButtonPressed, 110, 110)) == CLICK,
-            "pressing a hovered button should enter pressed state");
-    require(button.checkMouse({20, 20}, mouseEvent(sf::Event::MouseButtonReleased, 20, 20)) != RELEASE,
-            "releasing outside should cancel activation");
-
-    button.checkMouse({20, 20}, mouseEvent(sf::Event::MouseButtonPressed, 20, 20));
-    require(button.checkMouse({110, 110}, mouseEvent(sf::Event::MouseButtonReleased, 110, 110)) != RELEASE,
-            "a press that started outside must not activate after moving inside");
-
-    button.checkMouse({110, 110}, mouseEvent(sf::Event::MouseButtonPressed, 110, 110));
-    require(button.checkMouse({110, 110}, mouseEvent(sf::Event::MouseButtonReleased, 110, 110)) == RELEASE,
-            "pressing and releasing inside should activate exactly once");
-    return 0;
+    const auto button = ui::reserve;
+    const sf::Vector2i inside(button.getCenter()), outside(20, 20);
+    require(ui::hit(button, inside), "the drawn center should hover");
+    require(!ui::clicked(button, inside, outside), "dragging out cancels the press");
+    require(!ui::clicked(button, outside, inside), "dragging in cannot activate");
+    require(ui::clicked(button, inside, inside), "click inside activates");
+    for (int i = 0; i < 5; ++i) {
+        require(!ui::mastery(i).findIntersection(ui::recruit(i)), "training and mastery must not overlap");
+        if (i > 0) require(!ui::recruit(i-1).findIntersection(ui::recruit(i)), "rows must not overlap");
+    }
+    require(ui::laneAt({int(ui::left)-1, 150}) < 0, "A click outside the strip must not issue an order");
+    for (int i = 0; i < 3; ++i) {
+        require(ui::laneAt(sf::Vector2i(ui::laneTab(i).getCenter())) == i, "lane hitbox mismatch");
+    }
 }

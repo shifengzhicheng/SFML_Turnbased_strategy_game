@@ -5,10 +5,7 @@
 #include <algorithm>
 #include <utility>
 
-PathfindingService::PathfindingService() :
-    worker(&PathfindingService::workerLoop, this)
-{
-}
+PathfindingService::PathfindingService() = default;
 
 PathfindingService::~PathfindingService()
 {
@@ -28,6 +25,7 @@ void PathfindingService::setExecutionMode(ExecutionMode mode)
 {
     std::lock_guard<std::mutex> lock(mutex);
     executionMode = mode;
+    ++epoch;
     requests.clear();
     results.clear();
 }
@@ -35,6 +33,7 @@ void PathfindingService::setExecutionMode(ExecutionMode mode)
 void PathfindingService::clearPending()
 {
     std::lock_guard<std::mutex> lock(mutex);
+    ++epoch;
     requests.clear();
     results.clear();
 }
@@ -42,13 +41,16 @@ void PathfindingService::clearPending()
 void PathfindingService::submit(PathRequest request)
 {
     bool solveImmediately = false;
+    std::size_t submitted;
     {
         std::lock_guard<std::mutex> lock(mutex);
         if (stopping) {
             return;
         }
+        submitted=epoch;
         solveImmediately = executionMode == ExecutionMode::Synchronous;
         if (!solveImmediately) {
+            if (!worker.joinable()) worker=std::thread(&PathfindingService::workerLoop,this);
             // Only the newest route for an entity can still be useful. This
             // bounds the queue when combat repeatedly changes tactical goals.
             requests.erase(std::remove_if(requests.begin(), requests.end(), [&request](const PathRequest& pending) {
@@ -61,7 +63,7 @@ void PathfindingService::submit(PathRequest request)
     if (solveImmediately) {
         PathResult result = solve(std::move(request));
         std::lock_guard<std::mutex> lock(mutex);
-        if (!stopping) {
+        if (!stopping && submitted==epoch) {
             results.push_back(std::move(result));
         }
         return;
@@ -79,14 +81,13 @@ std::vector<PathResult> PathfindingService::collectResults()
 
 PathResult PathfindingService::solve(PathRequest request)
 {
-    Astar astar(request.maze);
     PathResult result;
     result.requestId = request.requestId;
     result.generation = request.generation;
     result.ownerId = request.ownerId;
     result.start = request.start;
     result.goal = request.goal;
-    result.path = astar.GetPath(request.start, request.goal, request.allowDiagonal);
+    if (request.maze) result.path = Astar::findPath(*request.maze,request.start,request.goal,request.allowDiagonal);
     if (!result.path.empty()) {
         result.path.pop_front();
     }
@@ -97,12 +98,14 @@ void PathfindingService::workerLoop()
 {
     while (true) {
         PathRequest request;
+        std::size_t submitted;
         {
             std::unique_lock<std::mutex> lock(mutex);
             cv.wait(lock, [this] { return stopping || !requests.empty(); });
             if (stopping) {
                 return;
             }
+            submitted=epoch;
             request = std::move(requests.front());
             requests.pop_front();
         }
@@ -111,7 +114,7 @@ void PathfindingService::workerLoop()
 
         {
             std::lock_guard<std::mutex> lock(mutex);
-            if (!stopping) {
+            if (!stopping && submitted==epoch) {
                 results.push_back(std::move(result));
             }
         }

@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Point.h"
+#include "Astar.h"
+#include <memory>
 
 #include <condition_variable>
 #include <deque>
@@ -13,10 +14,10 @@ struct PathRequest
     int requestId = 0;
     int generation = 0;
     int ownerId = 0;
-    Point start;
-    Point goal;
+    GridCell start;
+    GridCell goal;
     bool allowDiagonal = false;
-    std::vector<std::vector<int>> maze;
+    std::shared_ptr<const Astar::Maze> maze;
 };
 
 struct PathResult
@@ -24,9 +25,9 @@ struct PathResult
     int requestId = 0;
     int generation = 0;
     int ownerId = 0;
-    Point start;
-    Point goal;
-    std::deque<Point> path;
+    GridCell start;
+    GridCell goal;
+    std::deque<GridCell> path;
 };
 
 class PathfindingService
@@ -57,6 +58,7 @@ private:
     mutable std::mutex mutex;
     std::condition_variable cv;
     bool stopping = false;
+    std::size_t epoch = 0;
     ExecutionMode executionMode = ExecutionMode::Asynchronous;
     std::deque<PathRequest> requests;
     std::vector<PathResult> results;

@@ -1,19 +1,9 @@
 #include "Game.h"
 #include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <limits>
-#include <utility>
-#include <vector>
 
-using namespace sf;
-using namespace std;
 using namespace game_internal;
 
 namespace
@@ -53,7 +43,8 @@ int Game::resourceIncome(int team) const
     const int level = economyLevelForTeam(team);
     const float multiplier = miningIncomeMultiplier(team);
     return config::BaseCommandIncome
-        + static_cast<int>(std::round(static_cast<float>(economyIncomeBonusForLevel(level)) * multiplier));
+        + static_cast<int>(std::round(static_cast<float>(economyIncomeBonusForLevel(level)) * multiplier))
+        + heldRelayCount(team) * strategy::RelayIncomePerTick;
 }
 
 int Game::economyLevelForTeam(int team) const
@@ -79,35 +70,12 @@ bool Game::upgradeTeam(int team)
     int& level = team == PLAYER ? playerUpgradeLevel : aiUpgradeLevel;
     const int cost = upgradeCostForNextLevel(team);
     if (level >= config::MaxTechLevel || commandPool(*this, team) < cost) {
-        if (team == PLAYER) {
-            addFloatingText(sf::Vector2f(config::PanelX + 18.f, static_cast<float>(config::EndTurnButtonY) - 18.f),
-                            level >= config::MaxTechLevel ? "Max level" : "Need CMD",
-                            sf::Color(255, 214, 96), 12);
-        }
         return false;
-    }
-
-    auto& units = team == PLAYER ? myunits : enemys;
-    std::vector<std::pair<MoveableUnit*, float>> oldHealthMultipliers;
-    oldHealthMultipliers.reserve(units.size());
-    for (auto& unit : units) {
-        oldHealthMultipliers.push_back({unit.get(), unitHealthMultiplier(team, unit->unitName)});
     }
 
     commandPool(*this, team) -= cost;
     ++level;
-    for (auto& entry : oldHealthMultipliers) {
-        const float newMultiplier = unitHealthMultiplier(team, entry.first->unitName);
-        if (entry.second > 0.f) {
-            // Use the same baseline-derived stat resolver as fresh units, so
-            // veterans and recruits stay in sync after LEVEL upgrades.
-            entry.first->scaleMaxHealth(newMultiplier / entry.second);
-        }
-    }
-    if (team == PLAYER) {
-        addFloatingText(sf::Vector2f(config::PanelX + 18.f, static_cast<float>(config::EndTurnButtonY) - 18.f),
-                        "LEVEL " + std::to_string(level), sf::Color(218, 255, 134), 12);
-    }
+    for (auto& unit : team == PLAYER ? playerUnits : enemyUnits) unit->refreshMaxHealth();
     maybeGrantReward(team, "Tech " + std::to_string(level));
     logEvent(std::string(team == PLAYER ? "player" : "ai") + " upgraded to level " + std::to_string(level));
     return true;
@@ -127,11 +95,6 @@ bool Game::upgradeEconomy(int team)
     const int cost = economyUpgradeCost(team);
     const int previousIncome = resourceIncome(team);
     if (level >= config::MaxEconomyLevel || commandPool(*this, team) < cost) {
-        if (team == PLAYER) {
-            addFloatingText(sf::Vector2f(config::PanelX + 18.f, static_cast<float>(config::EconomyButtonY) - 18.f),
-                            level >= config::MaxEconomyLevel ? "Max economy" : "Need CMD",
-                            sf::Color(255, 214, 96), 12);
-        }
         return false;
     }
 
@@ -139,17 +102,17 @@ bool Game::upgradeEconomy(int team)
     ++level;
     syncWorkersForEconomy(team);
     const int incomeGain = resourceIncome(team) - previousIncome;
-    Unit* base = team == PLAYER ? static_cast<Unit*>(Base_red.get()) : static_cast<Unit*>(Base_blue.get());
+    const auto* base = team == PLAYER ? Base_red.get() : Base_blue.get();
     if (base != nullptr) {
-        addFloatingText(sf::Vector2f(base->x * SqureSize + SqureSize, base->y * SqureSize - 42.f),
-                        "Eco Lv" + std::to_string(level) + " +" + std::to_string(incomeGain) + "/tick",
+        addFloatingText(sf::Vector2f(base->x * config::TileSize + config::TileSize, base->y * config::TileSize - 42.f),
+                        "经济 " + std::to_string(level) + "  收入 +" + std::to_string(incomeGain),
                         team == PLAYER ? sf::Color(218, 255, 134) : sf::Color(149, 203, 255), 13);
     }
     logEvent(std::string(team == PLAYER ? "player" : "ai") + " economy level " + std::to_string(level));
     return true;
 }
 
-void Game::awardKillBounty(int receiverTeam, int defeatedUnitName, Point point)
+void Game::awardKillBounty(int receiverTeam, int defeatedUnitName, GridCell point, float delay)
 {
     const int cost = unitCost(defeatedUnitName);
     if (cost <= 0) {
@@ -158,26 +121,22 @@ void Game::awardKillBounty(int receiverTeam, int defeatedUnitName, Point point)
     const int bounty = std::max(config::KillBountyMin,
         static_cast<int>(std::round(static_cast<float>(cost * config::KillBountyPercent) / 100.f)));
     commandPool(*this, receiverTeam) = std::min(config::MaxCommand, commandPool(*this, receiverTeam) + bounty);
-    addFloatingText(sf::Vector2f(point.x * SqureSize + SqureSize / 2.f, point.y * SqureSize - 22.f),
-                    "+" + std::to_string(bounty) + " CMD",
-                    receiverTeam == PLAYER ? sf::Color(255, 226, 112) : sf::Color(145, 196, 255), 12);
+    addFloatingText(sf::Vector2f(point.x * config::TileSize + config::TileSize / 2.f, point.y * config::TileSize - 22.f),
+                    "+" + std::to_string(bounty) + " 指挥点",
+                    receiverTeam == PLAYER ? sf::Color(255, 226, 112) : sf::Color(145, 196, 255), 12, delay);
     logEvent(std::string(receiverTeam == PLAYER ? "player" : "ai")
         + " bounty +" + std::to_string(bounty) + " unit=" + std::to_string(defeatedUnitName));
 }
 
 void Game::applyCommandZonePressure(int attackingTeam)
 {
-    if (gameTimeSeconds < config::EscalationStartSeconds) {
-        return;
-    }
-
-    DisMoveableUnit* targetBase = attackingTeam == PLAYER ? Base_blue.get() : Base_red.get();
-    const Point targetPoint = attackingTeam == PLAYER ? Blue_baseP : Red_baseP;
+    Headquarters* targetBase = attackingTeam == PLAYER ? Base_blue.get() : Base_red.get();
     if (targetBase == nullptr || targetBase->Health <= 0) {
         return;
     }
 
-    const int pressure = unitsNearPoint(attackingTeam, targetPoint, config::CommandZonePressureRadius);
+    // Measure from the middle of the 2x2 footprint, not the upper-left tile.
+    const int pressure = unitsInCommandZone(attackingTeam);
     if (pressure <= 0) {
         return;
     }
@@ -190,7 +149,9 @@ void Game::applyCommandZonePressure(int attackingTeam)
         damage = std::max(1, static_cast<int>(std::round(
             static_cast<float>(damage) * config::EmergencyShieldDamageMultiplier)));
     }
-    targetBase->Health -= std::max(1, damage);
+    targetBase->Health -= damage;
+    addFloatingText(unitCenter(*targetBase) - sf::Vector2f(0, 50), "围攻 -" + std::to_string(damage),
+                    sf::Color(255, 212, 119), 15);
 }
 
 void Game::addTurnIncome(int team)
@@ -198,11 +159,4 @@ void Game::addTurnIncome(int team)
     const int income = resourceIncome(team);
     int& command = commandPool(*this, team);
     command = std::min(config::MaxCommand, command + income);
-
-    Unit* base = team == PLAYER ? static_cast<Unit*>(Base_red.get()) : static_cast<Unit*>(Base_blue.get());
-    if (base != nullptr) {
-        addFloatingText(sf::Vector2f(base->x * SqureSize + SqureSize, base->y * SqureSize - 8.f),
-                        "+" + std::to_string(income) + " CMD",
-                        team == PLAYER ? sf::Color(218, 255, 134) : sf::Color(149, 203, 255), 13);
-    }
 }

@@ -47,7 +47,7 @@ int main()
     }
 
     require(findUnitDefinition(UName::BASE) == nullptr, "base is not a trainable unit definition");
-    require(unitDefinition(UName::INFANTARY).commandCost == config::InfantryCost,
+    require(unitDefinition(UName::INFANTRY).commandCost == config::InfantryCost,
             "infantry cost should stay sourced from Config");
     require(config::InfantryCost >= 28 && config::InfantryHealth <= 160 && config::InfantryDamage <= 32,
             "infantry should not be cheap enough to dominate no-collision swarm fights");
@@ -95,7 +95,7 @@ int main()
             "cavalry should peel toward nearby fights before over-diving alone");
     require(config::SiegeSeekRange >= config::SiegeRange + 3,
             "siege should look far enough ahead to escort itself near towers");
-    require(unitMasteryUpgradeCost(UName::INFANTARY, 1) > unitMasteryUpgradeCost(UName::INFANTARY, 0),
+    require(unitMasteryUpgradeCost(UName::INFANTRY, 1) > unitMasteryUpgradeCost(UName::INFANTRY, 0),
             "unit mastery costs should grow forever");
     for (const UnitDefinition& definition : definitions) {
         require(unitMasteryUpgradeCost(definition.unitName, 0) <= std::max(60, definition.commandCost * 5),
@@ -107,7 +107,7 @@ int main()
     }
     require(unitMasteryStatMultiplier(UName::SIEGE, 7) >= 1.f + 7.f * config::MasteryStatBonusPerLevel - 0.001f,
             "unit mastery should expose the expected +10 percent per level multiplier");
-    require(config::MaxCommand > unitMasteryUpgradeCost(UName::INFANTARY, 20),
+    require(config::MaxCommand > unitMasteryUpgradeCost(UName::INFANTRY, 20),
             "CMD bank should not create a practical hard cap for late mastery");
 
     bool threw = false;

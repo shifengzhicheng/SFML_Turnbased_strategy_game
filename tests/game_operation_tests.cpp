@@ -1,11 +1,11 @@
 #include "Game.h"
+#include "FieldUI.h"
 #include "AutoCombat.h"
 #include "BuildingDefinition.h"
 #include "LaneGeometry.h"
 #include "PolicyModel.h"
 #include "PerkMechanics.h"
 #include "RealtimeConfig.h"
-#include "SidebarLayout.h"
 #include "UnitDefinition.h"
 
 #include <algorithm>
@@ -26,7 +26,7 @@ namespace
         }
     }
 
-    void clearArea(Game& game, Point center, int radius)
+    void clearArea(Game& game, GridCell center, int radius)
     {
         for (int y = center.y - radius; y <= center.y + radius; ++y) {
             for (int x = center.x - radius; x <= center.x + radius; ++x) {
@@ -37,14 +37,14 @@ namespace
         }
     }
 
-    int distanceSquared(Point a, Point b)
+    int distanceSquared(GridCell a, GridCell b)
     {
         const int dx = a.x - b.x;
         const int dy = a.y - b.y;
         return dx * dx + dy * dy;
     }
 
-    int openNeighborCount(const Game& game, Point point)
+    int openNeighborCount(const Game& game, GridCell point)
     {
         int count = 0;
         for (int dy = -1; dy <= 1; ++dy) {
@@ -60,12 +60,12 @@ namespace
         return count;
     }
 
-    tile::ID tileAt(const Game& game, Point point)
+    tile::ID tileAt(const Game& game, GridCell point)
     {
         return game.tiles[point.y * game.horizontalTiles + point.x].getID();
     }
 
-    Building makeCompletedBuilding(int id, int team, int type, Point point, int laneIndex = lane::Mid)
+    Building makeCompletedBuilding(int id, int team, int type, GridCell point, int laneIndex = lane::Mid)
     {
         Building building;
         building.id = id;
@@ -83,13 +83,108 @@ namespace
 int main()
 {
     Game game;
+    game.turnBased = false;
     game.pathfinding.setExecutionMode(PathfindingService::ExecutionMode::Synchronous);
-    game.window.setVisible(false);
     game.debugLogging = false;
     game.autoChooseRewards = true;
     game.externalAIControl = true;
-    game.gameSceneState = SCENE_GAME;
     game.matchSeedOverride = 424242u;
+    game.gameSceneState = SCENE_START;
+    const auto click = [&game](ui::Box area) {
+        const sf::Vector2i point(area.getCenter());
+        game.input(point, sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, point});
+        game.input(point, sf::Event::MouseButtonReleased{sf::Mouse::Button::Left, point});
+    };
+    click(ui::pace);
+    click(ui::opponent);
+    game.input({}, sf::Event::KeyPressed{sf::Keyboard::Key::Enter});
+    require(game.gameSceneState == SCENE_GAME && game.quickMatch && game.easyAI,
+            "briefing settings must carry through deployment");
+    for (int team : {PLAYER, AI})
+        require(game.completedBuildingCount(team, building::Barracks) == 1 &&
+                game.commandForTeam(team) == config::StartingCommand, "equal opening production and funds");
+    require(game.tutorialVisible && game.tutorialStep == 0,
+            "a new match should start with the first-run coach active");
+    const auto key = [](sf::Keyboard::Key code) { return sf::Event(sf::Event::KeyPressed{code}); };
+    require(game.battleClockRunning(), "the coach must allow workers and troops to advance");
+    game.input({}, key(sf::Keyboard::Key::H));
+    game.input({}, key(sf::Keyboard::Key::D));
+    require(!game.battleClockRunning() && game.playerSelectedLane == lane::Mid,
+            "reading the manual freezes simulation and blocks orders");
+    game.input({}, key(sf::Keyboard::Key::Escape));
+    const auto topTab = ui::laneTab(lane::Top);
+    const sf::Vector2i topClick(topTab.position + topTab.size * .5f);
+    game.input(topClick, sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, topClick});
+    require(game.playerSelectedLane == lane::Top && game.tutorialStep == 1,
+            "clicking a visible lane tab should advance the drill");
+    game.input({}, key(sf::Keyboard::Key::Escape));
+    game.input({}, key(sf::Keyboard::Key::D));
+    require(game.gamePaused && !game.battleClockRunning() && game.playerSelectedLane == lane::Top,
+            "orders must not leak through pause");
+    game.input({}, key(sf::Keyboard::Key::Escape));
+    click(ui::reserve);
+    require(game.tutorialStep == 2 && game.playerUnits.size() == 2 && game.playerCommand == config::StartingCommand,
+            "opening reserve is immediate and free");
+    click(ui::reserve);
+    require(game.playerReserves == 1 && game.playerUnits.size() == 2, "reserve cooldown blocks duplicate calls");
+    const int beforeRecruit = game.playerCommand;
+    game.input({}, key(sf::Keyboard::Key::Num1));
+    require(game.playerUnitsQueued == 1 && game.tutorialStep == 3 && game.playerCommand == beforeRecruit - config::InfantryCost,
+            "coach and uncoached players pay the same price");
+    for (int i = 0; i < 640 && game.tutorialStep == 3; ++i) game.advanceRealtime(.25f);
+    require(game.tutorialStep == 4 && game.heldRelayCount(PLAYER) > 0, "the first squad must reach and capture the relay");
+    game.input({}, key(sf::Keyboard::Key::F));
+    require(game.playerSurgesUsed == 1 && game.tutorialStep == 5, "the same coached squad must accept SURGE");
+    for (int i = 0; i < 480 && game.playerCommand < game.upgradeCostForNextLevel(PLAYER); ++i)
+        game.advanceRealtime(.25f);
+    game.autoChooseRewards = false;
+    click(ui::tech);
+    require(game.tutorialStep == 6 && game.perkOverlayVisible && !game.battleClockRunning(),
+            "finishing the drill should open the real tactic selection");
+    click(ui::reward(1));
+    require(!game.perkOverlayVisible && game.battleClockRunning(), "picking a visible card resumes the battle");
+    game.autoChooseRewards = true;
+    game.easyAI = false;
+    game.input({}, key(sf::Keyboard::Key::Q));
+    auto& scout = *game.playerUnits.front();
+    scout.nextRallyStage = 4;
+    const GridCell relayPoint = game.laneRelays[lane::Top].point;
+    scout.x = relayPoint.x + 8;
+    scout.y = relayPoint.y;
+    const GridCell returnTo = game.chooseStrategicRallyPoint(scout);
+    require(game.guardRelay[PLAYER][lane::Top] && returnTo.x == relayPoint.x && returnTo.y == relayPoint.y,
+            "a guard order must recall a squad that already passed the relay");
+    game.input({}, key(sf::Keyboard::Key::Q));
+    require(!game.guardRelay[PLAYER][lane::Top] && game.chooseStrategicRallyPoint(scout).x != relayPoint.x,
+            "releasing guard must resume the HQ push");
+    for (int team : {PLAYER, AI}) {
+        game.clear();
+        for (auto& relay : game.laneRelays) relay.state = {team == PLAYER ? 100.f : -100.f, team};
+        game.signalLink.advance(game.heldRelayCount(PLAYER), game.heldRelayCount(AI), strategy::LinkSeconds - 0.1f);
+        game.advanceRealtime(.25f);
+        require(game.gameOver && game.wonByLink && game.gameWin == (team == PLAYER)
+                && game.gameSceneState == SCENE_GAMEOVER && game.Base_red->Health > 0 && game.Base_blue->Health > 0,
+                "both factions can win through the signal network with both HQs intact");
+    }
+    game.clear();
+    require(!game.gameOver && game.signalLink.team == strategy::Neutral, "restart resets the transmission");
+    game.Base_blue->Health = 0;
+    game.advanceRealtime(.25f);
+    require(game.gameOver && game.gameWin && !game.wonByLink, "HQ destruction remains an independent victory");
+
+    game.clear();
+    game.quickMatch = true;
+    game.gameTimeSeconds = 179.99f;
+    require(!game.finalAssaultActive() && game.structureDamageEscalation() <= 1.001f,
+            "quick match should stay in its opening phase before 3 minutes");
+    game.gameTimeSeconds = 180.f + realtime::SimulationStepSeconds;
+    require(game.structureDamageEscalation() > 1.f,
+            "quick match should enter overtime at 3 minutes");
+    game.gameTimeSeconds = 300.f;
+    require(game.finalAssaultActive(),
+            "quick match should enter final assault at 5 minutes");
+    game.quickMatch = false;
+
     game.clear();
 
     const auto firstSeededMap = game.maze;
@@ -109,13 +204,13 @@ int main()
 
     game.playerBaseShieldTimer = 0.f;
     game.gameTimeSeconds = 0.f;
-    const float earlyBaseDamage = game.baseDamageTakenMultiplier(UName::INFANTARY, PLAYER);
+    const float earlyBaseDamage = game.baseDamageTakenMultiplier(UName::INFANTRY, PLAYER);
     game.gameTimeSeconds = 240.f;
-    const float midBaseDamage = game.baseDamageTakenMultiplier(UName::INFANTARY, PLAYER);
+    const float midBaseDamage = game.baseDamageTakenMultiplier(UName::INFANTRY, PLAYER);
     game.gameTimeSeconds = 420.f;
-    const float lateBaseDamage = game.baseDamageTakenMultiplier(UName::INFANTARY, PLAYER);
+    const float lateBaseDamage = game.baseDamageTakenMultiplier(UName::INFANTRY, PLAYER);
     game.gameTimeSeconds = 900.f;
-    const float overtimeBaseDamage = game.baseDamageTakenMultiplier(UName::INFANTARY, PLAYER);
+    const float overtimeBaseDamage = game.baseDamageTakenMultiplier(UName::INFANTRY, PLAYER);
     require(earlyBaseDamage < midBaseDamage && midBaseDamage < lateBaseDamage
                 && lateBaseDamage < overtimeBaseDamage && overtimeBaseDamage > 1.f,
             "base protection should fade into bounded late-game structure escalation");
@@ -135,9 +230,9 @@ int main()
 
     game.clear();
     game.gameTimeSeconds = config::EscalationStartSeconds + 60.f;
-    const Point pressurePoint(game.Blue_baseP.x - config::CommandZonePressureRadius + 1, game.Blue_baseP.y);
+    const GridCell pressurePoint(game.Blue_baseP.x - config::CommandZonePressureRadius + 1, game.Blue_baseP.y);
     clearArea(game, pressurePoint, 1);
-    require(game.createUnit(PLAYER, UName::INFANTARY, pressurePoint.x, pressurePoint.y, lane::Mid),
+    require(game.createUnit(PLAYER, UName::INFANTRY, pressurePoint.x, pressurePoint.y, lane::Mid),
             "command-zone pressure test unit should spawn");
     const int baseHealthBeforePressure = game.Base_blue->Health;
     game.applyCommandZonePressure(PLAYER);
@@ -146,7 +241,7 @@ int main()
 
     game.clear();
     game.Base_red->Health = config::BaseHealth - 600;
-    Building lostTower = makeCompletedBuilding(9001, PLAYER, building::DefenseTower, Point(10, 10));
+    Building lostTower = makeCompletedBuilding(9001, PLAYER, building::DefenseTower, GridCell(10, 10));
     const int firstRepairStart = game.Base_red->Health;
     game.applyStructureLossRelief(lostTower);
     require(game.playerReliefCharges == config::ComebackReliefCharges - 1
@@ -206,55 +301,51 @@ int main()
     }
     game.clear();
 
-    sf::Event lanePress{};
-    lanePress.type = sf::Event::MouseButtonPressed;
-    lanePress.mouseButton.button = sf::Mouse::Left;
+    sf::Event lanePress{sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, {0, 0}}};
     for (int laneIndex = 0; laneIndex < lane::Count; ++laneIndex) {
-        const sf::FloatRect rect = sidebar_layout::laneButtonRect(laneIndex);
-        const sf::Vector2i edgeClick(static_cast<int>(rect.left + rect.width - 1.f),
-                                     static_cast<int>(rect.top + rect.height - 1.f));
-        lanePress.mouseButton.x = edgeClick.x;
-        lanePress.mouseButton.y = edgeClick.y;
+        const sf::FloatRect rect = ui::laneTab(laneIndex);
+        const sf::Vector2i edgeClick(static_cast<int>(rect.position.x + rect.size.x - 1.f),
+                                     static_cast<int>(rect.position.y + rect.size.y - 1.f));
+        lanePress = sf::Event{sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, edgeClick}};
         require(game.handleLaneInput(edgeClick, lanePress),
                 "lane button edge clicks should land inside the shared hitbox");
         require(game.playerSelectedLane == laneIndex,
                 "lane button clicks should select the matching lane");
     }
-    const sf::FloatRect topRect = sidebar_layout::laneButtonRect(lane::Top);
-    const sf::Vector2i gapClick(static_cast<int>(topRect.left + topRect.width + sidebar_layout::LaneButtonGap * 0.5f),
-                                static_cast<int>(topRect.top + topRect.height * 0.5f));
-    lanePress.mouseButton.x = gapClick.x;
-    lanePress.mouseButton.y = gapClick.y;
+    const sf::FloatRect topRect = ui::laneTab(lane::Top);
+    const sf::Vector2i gapClick(static_cast<int>(topRect.position.x + topRect.size.x + 4.f),
+                                static_cast<int>(topRect.position.y + topRect.size.y * 0.5f));
+    lanePress = sf::Event{sf::Event::MouseButtonPressed{sf::Mouse::Button::Left, gapClick}};
     require(game.handleLaneInput(gapClick, lanePress),
             "lane strip gap clicks should still be accepted");
     require(game.playerSelectedLane == lane::Mid,
             "clicking the first lane gap should choose the adjacent middle segment");
-    const sf::FloatRect laneStrip = sidebar_layout::laneHitStripRect();
-    require(laneStrip.top + laneStrip.height <= static_cast<float>(config::EconomyButtonY),
+    const sf::FloatRect laneStrip = ui::lanes;
+    require(laneStrip.position.y + laneStrip.size.y <= ui::guard.position.y,
             "lane hitboxes must not overlap the economy action button");
 
     const int mapW = config::MapTilesX;
     const int mapH = config::MapTilesY;
     for (int laneIndex = 0; laneIndex < lane::Count; ++laneIndex) {
         for (int stage = 0; stage < lane_geometry::RallyStageCount; ++stage) {
-            const Point playerRally = game.laneRallyPoint(PLAYER, laneIndex, stage);
-            const Point aiRally = game.laneRallyPoint(AI, laneIndex, stage);
+            const GridCell playerRally = game.laneRallyPoint(PLAYER, laneIndex, stage);
+            const GridCell aiRally = game.laneRallyPoint(AI, laneIndex, stage);
             require(playerRally.x + aiRally.x == mapW - 1 && playerRally.y == aiRally.y,
                     "unit rally anchors should be mirrored for both teams");
         }
         for (int stage = 0; stage <= 2; ++stage) {
-            const Point playerAnchor = game.laneWaypoint(PLAYER, laneIndex, stage);
-            const Point aiAnchor = game.laneWaypoint(AI, laneIndex, stage);
+            const GridCell playerAnchor = game.laneWaypoint(PLAYER, laneIndex, stage);
+            const GridCell aiAnchor = game.laneWaypoint(AI, laneIndex, stage);
             require(playerAnchor.x + aiAnchor.x == mapW - 1 && playerAnchor.y == aiAnchor.y,
                     "lane objective anchors should be mirrored for both teams");
         }
 
-        const Point playerAnchor = game.laneRallyPoint(PLAYER, laneIndex, 0);
-        const Point aiAnchor = game.laneRallyPoint(AI, laneIndex, 0);
+        const GridCell playerAnchor = game.laneRallyPoint(PLAYER, laneIndex, 0);
+        const GridCell aiAnchor = game.laneRallyPoint(AI, laneIndex, 0);
         clearArea(game, playerAnchor, 1);
         clearArea(game, aiAnchor, 1);
-        const Point playerBarracks = game.findAutoBuildSite(PLAYER, building::Barracks, laneIndex);
-        const Point aiBarracks = game.findAutoBuildSite(AI, building::Barracks, laneIndex);
+        const GridCell playerBarracks = game.findAutoBuildSite(PLAYER, building::Barracks, laneIndex);
+        const GridCell aiBarracks = game.findAutoBuildSite(AI, building::Barracks, laneIndex);
         require(playerBarracks.x >= 0 && aiBarracks.x >= 0,
                 "both teams should find an automatic barracks site on each lane");
         require(playerBarracks.x + aiBarracks.x == mapW - 1 && playerBarracks.y == aiBarracks.y,
@@ -290,26 +381,26 @@ int main()
 
     game.clear();
     game.playerCommand = 1000;
-    const Point midDefense = game.laneDefensePoint(PLAYER, lane::Mid);
+    const GridCell midDefense = game.laneDefensePoint(PLAYER, lane::Mid);
     clearArea(game, midDefense, 5);
     require(game.executeOperation(PLAYER, GameOperation(gameop::BuildTower, lane::Mid)),
             "first tower should auto-place near the selected lane");
     require(game.executeOperation(PLAYER, GameOperation(gameop::BuildTower, lane::Mid)),
             "second tower should auto-place near the selected lane");
-    const Point firstTower = game.buildings[0].point;
-    const Point secondTower = game.buildings[1].point;
+    const GridCell firstTower = game.buildings[0].point;
+    const GridCell secondTower = game.buildings[1].point;
     require(std::max(std::abs(firstTower.x - secondTower.x), std::abs(firstTower.y - secondTower.y))
                 >= config::TowerPlacementMinSpacing,
             "automatic tower placement should keep towers from visually stacking");
-    const auto towerCoversLane = [&game](Point tower, int laneIndex) {
-        const Point target = game.laneRallyPoint(PLAYER, laneIndex, 1);
+    const auto towerCoversLane = [&game](GridCell tower, int laneIndex) {
+        const GridCell target = game.laneRallyPoint(PLAYER, laneIndex, 1);
         const int range = game.defenseTowerRange(PLAYER);
         return distanceSquared(tower, target) <= range * range
             && game.hasLineOfSightForTower(tower, target, PLAYER);
     };
     require(towerCoversLane(firstTower, lane::Mid) && towerCoversLane(secondTower, lane::Mid),
             "automatic tower placement should cover the selected lane approach");
-    for (Point tower : {firstTower, secondTower}) {
+    for (GridCell tower : {firstTower, secondTower}) {
         const int laneY = static_cast<int>(std::round(lane_geometry::laneYAtX(mapW, mapH, lane::Mid, tower.x)));
         require(std::abs(tower.y - laneY) >= 1,
                 "automatic tower placement should sit on lane shoulders instead of the lane road");
@@ -342,9 +433,10 @@ int main()
     }
     game.clear();
 
-    require(!game.canQueueUnit(PLAYER, UName::INFANTARY),
+    require(!game.canQueueUnit(PLAYER, UName::INFANTRY),
             "infantry should require a completed barracks");
 
+    game.tutorialVisible = false; // Verify the regular price outside the coached first recruit.
     game.playerCommand = 1000;
     require(game.executeOperation(PLAYER, GameOperation(gameop::BuildBarracks, lane::Top)),
             "player should auto-place first barracks");
@@ -360,9 +452,9 @@ int main()
     barracks->complete = true;
 
     game.playerCommand = 1000;
-    require(game.canQueueUnit(PLAYER, UName::INFANTARY),
+    require(game.canQueueUnit(PLAYER, UName::INFANTRY),
             "completed barracks should unlock infantry queueing");
-    require(game.executeOperation(PLAYER, GameOperation(gameop::QueueUnit, lane::Bot, UName::INFANTARY)),
+    require(game.executeOperation(PLAYER, GameOperation(gameop::QueueUnit, lane::Bot, UName::INFANTRY)),
             "infantry queue operation should succeed");
     require(game.playerSelectedLane == lane::Bot,
             "queue operation should update selected lane");
@@ -417,9 +509,9 @@ int main()
     game.applyPerk(PLAYER, perk::Mining);
     require(game.resourceIncome(PLAYER) >= incomeBeforeMining + 6,
             "Mining perk should make economy upgrades visibly stronger");
-    const float infantryDamageTakenBefore = game.unitDamageTakenMultiplier(PLAYER, UName::INFANTARY);
+    const float infantryDamageTakenBefore = game.unitDamageTakenMultiplier(PLAYER, UName::INFANTRY);
     game.applyPerk(PLAYER, perk::Drill);
-    require(game.unitDamageTakenMultiplier(PLAYER, UName::INFANTARY) < infantryDamageTakenBefore,
+    require(game.unitDamageTakenMultiplier(PLAYER, UName::INFANTRY) < infantryDamageTakenBefore,
             "Drill level 1 should immediately harden Infantry");
     game.applyPerk(PLAYER, perk::Fortitude);
     require(game.unitTauntsNearbyEnemies(PLAYER, UName::GUARDIAN)
@@ -483,23 +575,23 @@ int main()
     require(game.executeOperation(PLAYER, GameOperation(gameop::BuildBarracks, lane::Mid)),
             "mastery test should build a barracks to unlock infantry");
     game.buildings.back().complete = true;
-    const int infantryMasteryCost = game.unitMasteryUpgradeCost(PLAYER, UName::INFANTARY);
-    const float infantryDamageBeforeMastery = game.unitDamageMultiplier(PLAYER, UName::INFANTARY);
-    const Point masterySpawn = game.findSpawnPointAround(game.Red_baseP);
-    require(game.createUnit(PLAYER, UName::INFANTARY, masterySpawn.x, masterySpawn.y, lane::Mid),
+    const int infantryMasteryCost = game.unitMasteryUpgradeCost(PLAYER, UName::INFANTRY);
+    const float infantryDamageBeforeMastery = game.unitDamageMultiplier(PLAYER, UName::INFANTRY);
+    const GridCell masterySpawn = game.findSpawnPointAround(game.Red_baseP);
+    require(game.createUnit(PLAYER, UName::INFANTRY, masterySpawn.x, masterySpawn.y, lane::Mid),
             "mastery test infantry should spawn");
-    MoveableUnit* masteryInfantry = game.myunits.back().get();
+    MoveableUnit* masteryInfantry = game.playerUnits.back().get();
     require(masteryInfantry->deploymentReadyTime > game.gameTimeSeconds
                 && masteryInfantry->deploymentReadyTime - game.gameTimeSeconds <= config::ArmyWaveIntervalSeconds,
             "new recruits should join the next bounded army deployment wave");
     const int masteryHealthBefore = masteryInfantry->Health;
-    require(game.executeOperation(PLAYER, GameOperation(gameop::UpgradeUnitMastery, lane::Mid, UName::INFANTARY)),
+    require(game.executeOperation(PLAYER, GameOperation(gameop::UpgradeUnitMastery, lane::Mid, UName::INFANTRY)),
             "unit mastery upgrade should succeed with enough CMD and unlocks");
-    require(game.unitMasteryLevel(PLAYER, UName::INFANTARY) == 1,
+    require(game.unitMasteryLevel(PLAYER, UName::INFANTRY) == 1,
             "unit mastery should advance independently per unit type");
     require(game.playerCommand == 1000 - buildingDefinition(building::Barracks).commandCost - infantryMasteryCost,
             "unit mastery should spend its displayed cost");
-    require(game.unitDamageMultiplier(PLAYER, UName::INFANTARY) >= infantryDamageBeforeMastery + config::MasteryStatBonusPerLevel - 0.001f,
+    require(game.unitDamageMultiplier(PLAYER, UName::INFANTRY) >= infantryDamageBeforeMastery + config::MasteryStatBonusPerLevel - 0.001f,
             "unit mastery should add 10 percent baseline damage scaling");
     require(masteryInfantry->Health > masteryHealthBefore,
             "existing units should receive mastery health scaling");
@@ -511,13 +603,13 @@ int main()
     game.applyPerk(PLAYER, perk::Volley);
     require(game.createUnit(PLAYER, UName::SHOOTER, 10, 10, lane::Mid),
             "volley shooter should spawn");
-    require(game.createUnit(AI, UName::INFANTARY, 13, 10, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 13, 10, lane::Mid),
             "primary volley target should spawn");
-    require(game.createUnit(AI, UName::INFANTARY, 12, 10, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 12, 10, lane::Mid),
             "secondary volley target should spawn");
-    MoveableUnit* volleyShooter = game.myunits.back().get();
-    MoveableUnit* primaryVolleyTarget = game.enemys.front().get();
-    MoveableUnit* secondaryVolleyTarget = game.enemys.back().get();
+    MoveableUnit* volleyShooter = game.playerUnits.back().get();
+    MoveableUnit* primaryVolleyTarget = game.enemyUnits.front().get();
+    MoveableUnit* secondaryVolleyTarget = game.enemyUnits.back().get();
     const int secondaryBefore = secondaryVolleyTarget->Health;
     volleyShooter->autoAttack(primaryVolleyTarget);
     require(secondaryVolleyTarget->Health < secondaryBefore,
@@ -529,13 +621,13 @@ int main()
     }
     require(game.createUnit(PLAYER, UName::SIEGE, 10, 10, lane::Mid),
             "baseline siege should spawn for anti-swarm checks");
-    require(game.createUnit(AI, UName::INFANTARY, 14, 10, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 14, 10, lane::Mid),
             "primary siege splash target should spawn");
-    require(game.createUnit(AI, UName::INFANTARY, 13, 10, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 13, 10, lane::Mid),
             "secondary siege splash target should spawn");
-    MoveableUnit* baselineSiege = game.myunits.back().get();
-    MoveableUnit* primarySiegeTarget = game.enemys.front().get();
-    MoveableUnit* secondarySiegeTarget = game.enemys.back().get();
+    MoveableUnit* baselineSiege = game.playerUnits.back().get();
+    MoveableUnit* primarySiegeTarget = game.enemyUnits.front().get();
+    MoveableUnit* secondarySiegeTarget = game.enemyUnits.back().get();
     const int secondaryBeforeSiege = secondarySiegeTarget->Health;
     baselineSiege->autoAttack(primarySiegeTarget);
     require(secondarySiegeTarget->Health < secondaryBeforeSiege,
@@ -549,13 +641,13 @@ int main()
     }
     require(game.createUnit(PLAYER, UName::GUARDIAN, 10, 10, lane::Mid),
             "baseline guardian should spawn for cleave checks");
-    require(game.createUnit(AI, UName::INFANTARY, 11, 10, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 11, 10, lane::Mid),
             "primary guardian cleave target should spawn");
-    require(game.createUnit(AI, UName::INFANTARY, 10, 11, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 10, 11, lane::Mid),
             "secondary guardian cleave target should spawn");
-    MoveableUnit* baselineGuardian = game.myunits.back().get();
-    MoveableUnit* primaryGuardianTarget = game.enemys.front().get();
-    MoveableUnit* secondaryGuardianTarget = game.enemys.back().get();
+    MoveableUnit* baselineGuardian = game.playerUnits.back().get();
+    MoveableUnit* primaryGuardianTarget = game.enemyUnits.front().get();
+    MoveableUnit* secondaryGuardianTarget = game.enemyUnits.back().get();
     const int secondaryBeforeGuardian = secondaryGuardianTarget->Health;
     baselineGuardian->autoAttack(primaryGuardianTarget);
     require(secondaryGuardianTarget->Health == secondaryBeforeGuardian,
@@ -571,12 +663,12 @@ int main()
     for (int x = 10; x <= 12; ++x) {
         game.setTileID(x, 10, tile::Empty);
     }
-    require(game.createUnit(AI, UName::INFANTARY, 10, 10, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 10, 10, lane::Mid),
             "counter test infantry should spawn");
     require(game.createUnit(PLAYER, UName::CAVALRY, 11, 10, lane::Mid),
             "counter test cavalry should spawn");
-    MoveableUnit* counterInfantry = game.enemys.back().get();
-    MoveableUnit* counterCavalry = game.myunits.back().get();
+    MoveableUnit* counterInfantry = game.enemyUnits.back().get();
+    MoveableUnit* counterCavalry = game.playerUnits.back().get();
     const int cavalryBeforeCounter = counterCavalry->Health;
     counterInfantry->autoAttack(counterCavalry);
     const int counteredDamage = cavalryBeforeCounter - counterCavalry->Health;
@@ -587,12 +679,12 @@ int main()
     }
     game.applyPerk(PLAYER, perk::Charge);
     game.applyPerk(PLAYER, perk::Charge);
-    require(game.createUnit(AI, UName::INFANTARY, 10, 10, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 10, 10, lane::Mid),
             "immune counter test infantry should spawn");
     require(game.createUnit(PLAYER, UName::CAVALRY, 11, 10, lane::Mid),
             "immune counter test cavalry should spawn");
-    counterInfantry = game.enemys.back().get();
-    counterCavalry = game.myunits.back().get();
+    counterInfantry = game.enemyUnits.back().get();
+    counterCavalry = game.playerUnits.back().get();
     const int cavalryBeforeImmuneHit = counterCavalry->Health;
     counterInfantry->autoAttack(counterCavalry);
     const int immuneDamage = cavalryBeforeImmuneHit - counterCavalry->Health;
@@ -604,10 +696,10 @@ int main()
         game.setTileID(x, 10, tile::Empty);
     }
     require(game.createUnit(PLAYER, UName::CAVALRY, 10, 10, lane::Mid)
-                && game.createUnit(AI, UName::INFANTARY, 11, 10, lane::Mid),
+                && game.createUnit(AI, UName::INFANTRY, 11, 10, lane::Mid),
             "charge damage test units should spawn");
-    MoveableUnit* chargingCavalry = game.myunits.back().get();
-    MoveableUnit* chargeTarget = game.enemys.back().get();
+    MoveableUnit* chargingCavalry = game.playerUnits.back().get();
+    MoveableUnit* chargeTarget = game.enemyUnits.back().get();
     const int chargeTargetStartHealth = chargeTarget->Health;
     chargingCavalry->autoAttack(chargeTarget);
     const int normalCavalryDamage = chargeTargetStartHealth - chargeTarget->Health;
@@ -621,11 +713,11 @@ int main()
             "a Cavalry attack should consume its accumulated charge distance");
 
     game.clear();
-    clearArea(game, Point(10, 10), 3);
+    clearArea(game, GridCell(10, 10), 3);
     require(game.createUnit(PLAYER, UName::SHOOTER, 10, 10, lane::Mid)
-                && game.createUnit(AI, UName::INFANTARY, 11, 10, lane::Mid),
+                && game.createUnit(AI, UName::INFANTRY, 11, 10, lane::Mid),
             "kiting test units should spawn");
-    MoveableUnit* kitingShooter = game.myunits.back().get();
+    MoveableUnit* kitingShooter = game.playerUnits.back().get();
     kitingShooter->realtimeMoveTimer = kitingShooter->realtimeMoveStepSeconds();
     realtime::updateAutoCombat(game, 0.01f);
     require(kitingShooter->x == 9 && kitingShooter->y == 10,
@@ -636,10 +728,10 @@ int main()
         game.setTileID(x, 12, tile::Empty);
     }
     require(game.createUnit(PLAYER, UName::SIEGE, 10, 12, lane::Mid)
-                && game.createUnit(AI, UName::INFANTARY, 14, 12, lane::Mid),
+                && game.createUnit(AI, UName::INFANTRY, 14, 12, lane::Mid),
             "deployment test units should spawn");
-    MoveableUnit* deployingSiege = game.myunits.back().get();
-    MoveableUnit* deploymentTarget = game.enemys.back().get();
+    MoveableUnit* deployingSiege = game.playerUnits.back().get();
+    MoveableUnit* deploymentTarget = game.enemyUnits.back().get();
     deployingSiege->realtimeAttackTimer = deployingSiege->realtimeAttackCooldownSeconds();
     const int healthBeforeDeployment = deploymentTarget->Health;
     realtime::updateAutoCombat(game, realtime::SiegeDeploymentSeconds * 0.5f);
@@ -654,11 +746,11 @@ int main()
         game.setTileID(x, 14, tile::Empty);
     }
     require(game.createUnit(PLAYER, UName::SIEGE, 10, 14, lane::Mid)
-                && game.createUnit(AI, UName::INFANTARY, 13, 14, lane::Mid),
+                && game.createUnit(AI, UName::INFANTRY, 13, 14, lane::Mid),
             "structure-priority test units should spawn");
-    MoveableUnit* structureSiege = game.myunits.back().get();
-    MoveableUnit* ignoredEscort = game.enemys.back().get();
-    game.buildings.push_back(makeCompletedBuilding(1901, AI, building::DefenseTower, Point(14, 14)));
+    MoveableUnit* structureSiege = game.playerUnits.back().get();
+    MoveableUnit* ignoredEscort = game.enemyUnits.back().get();
+    game.buildings.push_back(makeCompletedBuilding(1901, AI, building::DefenseTower, GridCell(14, 14)));
     Building& priorityTower = game.buildings.back();
     const int towerHealthBefore = priorityTower.health;
     const int escortHealthBefore = ignoredEscort->Health;
@@ -676,7 +768,7 @@ int main()
     tower.id = 999;
     tower.team = PLAYER;
     tower.type = building::DefenseTower;
-    tower.point = Point(10, 10);
+    tower.point = GridCell(10, 10);
     tower.complete = true;
     tower.maxHealth = buildingDefinition(building::DefenseTower).maxHealth;
     tower.health = tower.maxHealth;
@@ -684,10 +776,10 @@ int main()
     game.buildings.push_back(tower);
     require(game.createUnit(AI, UName::GUARDIAN, 15, 10, lane::Mid),
             "tower fixed-splash primary target should spawn");
-    MoveableUnit* towerTarget = game.enemys.back().get();
-    require(game.createUnit(AI, UName::INFANTARY, 16, 10, lane::Mid),
+    MoveableUnit* towerTarget = game.enemyUnits.back().get();
+    require(game.createUnit(AI, UName::INFANTRY, 16, 10, lane::Mid),
             "tower fixed-splash secondary target should spawn");
-    MoveableUnit* splashTarget = game.enemys.back().get();
+    MoveableUnit* splashTarget = game.enemyUnits.back().get();
     const int towerTargetBefore = towerTarget->Health;
     const int splashTargetBefore = splashTarget->Health;
     game.updateDefenseTowers(0.25f);
@@ -702,52 +794,52 @@ int main()
 
     game.clear();
     game.playerCommand = 1000;
-    const Point veteranSpawn = game.findSpawnPointAround(game.Red_baseP);
-    require(game.createUnit(PLAYER, UName::INFANTARY, veteranSpawn.x, veteranSpawn.y, lane::Mid),
+    const GridCell veteranSpawn = game.findSpawnPointAround(game.Red_baseP);
+    require(game.createUnit(PLAYER, UName::INFANTRY, veteranSpawn.x, veteranSpawn.y, lane::Mid),
             "test veteran should spawn before a tech upgrade");
-    MoveableUnit* veteran = game.myunits.back().get();
+    MoveableUnit* veteran = game.playerUnits.back().get();
     require(game.upgradeTeam(PLAYER),
             "tech upgrade should succeed for existing-unit health consistency");
     const int expectedTechHealth = static_cast<int>(std::round(
-        static_cast<float>(unitDefinition(UName::INFANTARY).maxHealth) * game.unitHealthMultiplier(PLAYER, UName::INFANTARY)));
+        static_cast<float>(unitDefinition(UName::INFANTRY).maxHealth) * game.unitHealthMultiplier(PLAYER, UName::INFANTRY)));
     require(std::abs(veteran->Health - expectedTechHealth) <= 1,
             "existing unit health should match the additive tech multiplier");
-    const Point recruitSpawn = game.findSpawnPointAround(game.Red_baseP);
-    require(game.createUnit(PLAYER, UName::INFANTARY, recruitSpawn.x, recruitSpawn.y, lane::Mid),
+    const GridCell recruitSpawn = game.findSpawnPointAround(game.Red_baseP);
+    require(game.createUnit(PLAYER, UName::INFANTRY, recruitSpawn.x, recruitSpawn.y, lane::Mid),
             "test recruit should spawn after a tech upgrade");
-    MoveableUnit* recruit = game.myunits.back().get();
+    MoveableUnit* recruit = game.playerUnits.back().get();
     require(std::abs(recruit->Health - veteran->Health) <= 1,
             "fresh and existing infantry should have the same health after tech upgrades");
 
     game.clear();
     game.playerCommand = 1000;
-    require(!game.createUnit(PLAYER, UName::INFANTARY, game.Red_baseP.x, game.Red_baseP.y, lane::Mid),
+    require(!game.createUnit(PLAYER, UName::INFANTRY, game.Red_baseP.x, game.Red_baseP.y, lane::Mid),
             "direct unit creation should reject the blocked base tile");
-    require(game.myunits.empty(),
+    require(game.playerUnits.empty(),
             "rejected direct unit creation should not mutate the player roster");
-    require(!game.spawnUnit(PLAYER, UName::INFANTARY, game.Red_baseP.x, game.Red_baseP.y),
+    require(!game.spawnUnit(PLAYER, UName::INFANTRY, game.Red_baseP.x, game.Red_baseP.y),
             "paid unit spawning should reject the blocked base tile");
     require(game.playerCommand == 1000,
             "rejected paid unit spawning should not spend CMD");
 
-    const Point validSpawn = game.findSpawnPointAround(game.Red_baseP);
+    const GridCell validSpawn = game.findSpawnPointAround(game.Red_baseP);
     require(validSpawn.x >= 0,
             "base should have at least one valid spawn tile after map setup");
-    require(game.createUnit(PLAYER, UName::INFANTARY, validSpawn.x, validSpawn.y, lane::Top),
+    require(game.createUnit(PLAYER, UName::INFANTRY, validSpawn.x, validSpawn.y, lane::Top),
             "direct unit creation should accept a free walkable spawn tile");
-    require(game.myunits.size() == 1,
+    require(game.playerUnits.size() == 1,
             "successful direct unit creation should add exactly one player unit");
-    require(!game.createUnit(PLAYER, UName::INFANTARY, validSpawn.x, validSpawn.y, lane::Top),
+    require(!game.createUnit(PLAYER, UName::INFANTRY, validSpawn.x, validSpawn.y, lane::Top),
             "direct unit creation should reject an already reserved unit tile");
-    require(game.myunits.size() == 1,
+    require(game.playerUnits.size() == 1,
             "rejected duplicate direct creation should not add another player unit");
 
     game.clear();
-    const Point rightEdgeAttackCell(game.Blue_baseP.x + config::BaseFootprintSize - 1 + config::InfantryRange,
+    const GridCell rightEdgeAttackCell(game.Blue_baseP.x + config::BaseFootprintSize - 1 + config::InfantryRange,
                                     game.Blue_baseP.y + 1);
-    require(game.createUnit(PLAYER, UName::INFANTARY, rightEdgeAttackCell.x, rightEdgeAttackCell.y, lane::Mid),
+    require(game.createUnit(PLAYER, UName::INFANTRY, rightEdgeAttackCell.x, rightEdgeAttackCell.y, lane::Mid),
             "test infantry should fit beside the blue base right edge");
-    MoveableUnit* edgeAttacker = game.myunits.back().get();
+    MoveableUnit* edgeAttacker = game.playerUnits.back().get();
     require(edgeAttacker->canAutoAttack(game.Base_blue.get()),
             "base range checks should use the whole 2x2 footprint, not only the top-left tile");
 
@@ -757,22 +849,22 @@ int main()
     }
     require(game.createUnit(PLAYER, UName::SHOOTER, 10, 10, lane::Mid),
             "test shooter should spawn for line-of-sight checks");
-    require(game.createUnit(AI, UName::INFANTARY, 13, 10, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 13, 10, lane::Mid),
             "test infantry target should spawn for line-of-sight checks");
     game.setTileID(12, 10, tile::Tree);
-    require(!game.myunits.back()->canAutoAttack(game.enemys.back().get()),
+    require(!game.playerUnits.back()->canAutoAttack(game.enemyUnits.back().get()),
             "tree obstacles between units should block line-of-sight attacks");
     game.setTileID(12, 10, tile::Empty);
-    require(game.myunits.back()->canAutoAttack(game.enemys.back().get()),
+    require(game.playerUnits.back()->canAutoAttack(game.enemyUnits.back().get()),
             "clearing the obstacle should restore line-of-sight attacks");
 
     game.clear();
-    const Point redTopGate(game.Red_baseP.x + 5, game.Red_baseP.y - 3);
-    const Point redBotGate(game.Red_baseP.x + 5, game.Red_baseP.y + 4);
-    const Point redMiddleGate(game.Red_baseP.x + 5, game.Red_baseP.y + 1);
-    const Point blueTopGate(game.Blue_baseP.x - 5, game.Blue_baseP.y - 3);
-    const Point blueBotGate(game.Blue_baseP.x - 5, game.Blue_baseP.y + 4);
-    const Point blueMiddleGate(game.Blue_baseP.x - 5, game.Blue_baseP.y + 1);
+    const GridCell redTopGate(game.Red_baseP.x + 5, game.Red_baseP.y - 3);
+    const GridCell redBotGate(game.Red_baseP.x + 5, game.Red_baseP.y + 4);
+    const GridCell redMiddleGate(game.Red_baseP.x + 5, game.Red_baseP.y + 1);
+    const GridCell blueTopGate(mapW - 1 - redTopGate.x, game.Blue_baseP.y - 3);
+    const GridCell blueBotGate(mapW - 1 - redBotGate.x, game.Blue_baseP.y + 4);
+    const GridCell blueMiddleGate(mapW - 1 - redMiddleGate.x, game.Blue_baseP.y + 1);
     require(game.isCellWalkableForUnit(redTopGate.x, redTopGate.y)
                 && game.isCellWalkableForUnit(redBotGate.x, redBotGate.y)
                 && game.isCellWalkableForUnit(redMiddleGate.x, redMiddleGate.y)
@@ -780,22 +872,22 @@ int main()
                 && game.isCellWalkableForUnit(blueBotGate.x, blueBotGate.y)
                 && game.isCellWalkableForUnit(blueMiddleGate.x, blueMiddleGate.y),
             "base templates should keep top, middle, and bot approach gates walkable");
-    require(tileAt(game, Point(game.Red_baseP.x + 5, game.Red_baseP.y - 2)) == tile::Mount
-                && tileAt(game, Point(game.Red_baseP.x + 6, game.Red_baseP.y - 1)) == tile::Tree
-                && tileAt(game, Point(game.Blue_baseP.x - 5, game.Blue_baseP.y - 2)) == tile::Mount
-                && tileAt(game, Point(game.Blue_baseP.x - 6, game.Blue_baseP.y - 1)) == tile::Tree,
+    require(tileAt(game, GridCell(game.Red_baseP.x + 5, game.Red_baseP.y - 2)) == tile::Mount
+                && tileAt(game, GridCell(game.Red_baseP.x + 6, game.Red_baseP.y - 1)) == tile::Tree
+                && tileAt(game, GridCell(mapW - 1 - game.Red_baseP.x - 5, game.Blue_baseP.y - 2)) == tile::Mount
+                && tileAt(game, GridCell(mapW - 1 - game.Red_baseP.x - 6, game.Blue_baseP.y - 1)) == tile::Tree,
             "base templates should place mirrored front blockers that make the direct route harder");
 
     game.clear();
     for (int x = 10; x <= 16; ++x) {
         game.setTileID(x, 10, tile::Empty);
     }
-    Building losTower = makeCompletedBuilding(2001, PLAYER, building::DefenseTower, Point(10, 10));
+    Building losTower = makeCompletedBuilding(2001, PLAYER, building::DefenseTower, GridCell(10, 10));
     losTower.attackTimer = realtime::DefenseTowerAttackCooldown;
     game.buildings.push_back(losTower);
-    require(game.createUnit(AI, UName::INFANTARY, 15, 10, lane::Mid),
+    require(game.createUnit(AI, UName::INFANTRY, 15, 10, lane::Mid),
             "tower line-of-sight target should spawn");
-    MoveableUnit* losTowerTarget = game.enemys.back().get();
+    MoveableUnit* losTowerTarget = game.enemyUnits.back().get();
     game.setTileID(12, 10, tile::Tree);
     const int targetHealthBeforeBlockedTower = losTowerTarget->Health;
     game.updateDefenseTowers(0.25f);
@@ -812,12 +904,12 @@ int main()
         game.setTileID(x, 10, tile::Empty);
     }
     game.setTileID(12, 10, tile::Player_Tower);
-    require(!game.hasLineOfSight(Point(10, 10), Point(15, 10)),
+    require(!game.hasLineOfSight(GridCell(10, 10), GridCell(15, 10)),
             "ordinary line-of-sight should still treat towers as blockers");
-    require(game.hasLineOfSightForTower(Point(10, 10), Point(15, 10), PLAYER),
+    require(game.hasLineOfSightForTower(GridCell(10, 10), GridCell(15, 10), PLAYER),
             "friendly towers should not block another tower's defensive fire");
     game.setTileID(12, 10, tile::Enemy_Tower);
-    require(!game.hasLineOfSightForTower(Point(10, 10), Point(15, 10), PLAYER),
+    require(!game.hasLineOfSightForTower(GridCell(10, 10), GridCell(15, 10), PLAYER),
             "enemy towers should remain real line-of-sight blockers");
 
     game.clear();
@@ -826,8 +918,8 @@ int main()
     }
     require(game.createUnit(PLAYER, UName::SIEGE, 10, 10, lane::Mid),
             "building line-of-sight attacker should spawn");
-    MoveableUnit* losSiege = game.myunits.back().get();
-    Building losBuilding = makeCompletedBuilding(2002, AI, building::DefenseTower, Point(14, 10));
+    MoveableUnit* losSiege = game.playerUnits.back().get();
+    Building losBuilding = makeCompletedBuilding(2002, AI, building::DefenseTower, GridCell(14, 10));
     game.setTileID(12, 10, tile::Tree);
     require(!game.canAttackBuilding(*losSiege, losBuilding),
             "terrain between a unit and building should block building attacks");
@@ -836,59 +928,59 @@ int main()
             "clearing building line-of-sight should restore building attacks");
 
     game.clear();
-    clearArea(game, Point(35, 15), 8);
-    require(game.createUnit(PLAYER, UName::INFANTARY, 32, 12, lane::Top),
+    clearArea(game, GridCell(35, 15), 8);
+    require(game.createUnit(PLAYER, UName::INFANTRY, 32, 12, lane::Top),
             "top-lane building target test unit should spawn");
-    MoveableUnit* topRaider = game.myunits.back().get();
-    game.buildings.push_back(makeCompletedBuilding(2101, AI, building::DefenseTower, Point(36, 15), lane::Mid));
-    game.buildings.push_back(makeCompletedBuilding(2102, AI, building::Barracks, Point(37, 11), lane::Top));
+    MoveableUnit* topRaider = game.playerUnits.back().get();
+    game.buildings.push_back(makeCompletedBuilding(2101, AI, building::DefenseTower, GridCell(36, 15), lane::Mid));
+    game.buildings.push_back(makeCompletedBuilding(2102, AI, building::Barracks, GridCell(37, 11), lane::Top));
     Building* topTarget = game.chooseBuildingTarget(*topRaider);
     require(topTarget != nullptr && topTarget->id == 2102,
             "top-lane units should prefer same-side production over collapsing onto the central fort");
-    game.myunits.clear();
-    require(game.createUnit(PLAYER, UName::INFANTARY, 32, 18, lane::Bot),
+    game.playerUnits.clear();
+    require(game.createUnit(PLAYER, UName::INFANTRY, 32, 18, lane::Bot),
             "bot-lane building target test unit should spawn");
-    MoveableUnit* botRaider = game.myunits.back().get();
-    game.buildings.push_back(makeCompletedBuilding(2103, AI, building::Barracks, Point(37, 19), lane::Bot));
+    MoveableUnit* botRaider = game.playerUnits.back().get();
+    game.buildings.push_back(makeCompletedBuilding(2103, AI, building::Barracks, GridCell(37, 19), lane::Bot));
     Building* botTarget = game.chooseBuildingTarget(*botRaider);
     require(botTarget != nullptr && botTarget->id == 2103,
             "bot-lane units should prefer same-side production over off-lane targets");
     game.buildings.erase(std::remove_if(game.buildings.begin(), game.buildings.end(), [](const Building& building) {
         return building.laneIndex == lane::Top;
     }), game.buildings.end());
-    game.myunits.clear();
-    require(game.createUnit(PLAYER, UName::INFANTARY, 32, 11, lane::Top),
+    game.playerUnits.clear();
+    require(game.createUnit(PLAYER, UName::INFANTRY, 32, 11, lane::Top),
             "breached top-lane unit should spawn in enemy territory");
-    MoveableUnit* breachedTopUnit = game.myunits.back().get();
+    MoveableUnit* breachedTopUnit = game.playerUnits.back().get();
     require(game.chooseBuildingTarget(*breachedTopUnit) == nullptr,
             "a breached lane should expose the HQ instead of pulling units across other lanes");
-    game.myunits.clear();
+    game.playerUnits.clear();
     game.gameTimeSeconds = config::EscalationStartSeconds;
-    const Point overtimeAssaultPoint(game.Blue_baseP.x - config::OvertimeHQAssaultRadius + 1, game.Blue_baseP.y);
+    const GridCell overtimeAssaultPoint(game.Blue_baseP.x - config::OvertimeHQAssaultRadius + 1, game.Blue_baseP.y);
     clearArea(game, overtimeAssaultPoint, 1);
     require(game.createUnit(PLAYER, UName::SIEGE, overtimeAssaultPoint.x, overtimeAssaultPoint.y, lane::Bot),
             "overtime HQ assault unit should spawn inside the command zone");
-    require(game.chooseBuildingTarget(*game.myunits.back()) == nullptr,
+    require(game.chooseBuildingTarget(*game.playerUnits.back()) == nullptr,
             "overtime units inside the HQ zone should stop chasing replacement structures");
     game.gameTimeSeconds = config::FinalAssaultStartSeconds;
-    game.myunits.back()->x = game.Blue_baseP.x - config::OvertimeHQAssaultRadius - 8;
-    game.myunits.back()->y = game.Blue_baseP.y;
-    require(game.chooseBuildingTarget(*game.myunits.back()) == nullptr,
+    game.playerUnits.back()->x = game.Blue_baseP.x - config::OvertimeHQAssaultRadius - 8;
+    game.playerUnits.back()->y = game.Blue_baseP.y;
+    require(game.chooseBuildingTarget(*game.playerUnits.back()) == nullptr,
             "final-assault units should ignore peripheral structures from anywhere on the map");
 
     game.clear();
     for (int x = 10; x <= 14; ++x) {
         game.setTileID(x, 10, tile::Empty);
     }
-    require(game.createUnit(PLAYER, UName::INFANTARY, 11, 10, lane::Mid),
+    require(game.createUnit(PLAYER, UName::INFANTRY, 11, 10, lane::Mid),
             "test decoy should spawn for aggro checks");
-    MoveableUnit* decoyTarget = game.myunits.back().get();
-    require(game.createUnit(AI, UName::INFANTARY, 12, 10, lane::Mid),
+    MoveableUnit* decoyTarget = game.playerUnits.back().get();
+    require(game.createUnit(AI, UName::INFANTRY, 12, 10, lane::Mid),
             "test defender should spawn for aggro checks");
-    MoveableUnit* defender = game.enemys.back().get();
+    MoveableUnit* defender = game.enemyUnits.back().get();
     require(game.createUnit(PLAYER, UName::SHOOTER, 13, 10, lane::Mid),
             "test attacker should spawn for aggro checks");
-    MoveableUnit* provokingShooter = game.myunits.back().get();
+    MoveableUnit* provokingShooter = game.playerUnits.back().get();
     provokingShooter->autoAttack(defender);
     require(defender->aggroTargetId == provokingShooter->entityId && defender->aggroSeconds > 0.f,
             "damaged units should remember the unit that attacked them");
@@ -909,8 +1001,8 @@ int main()
             "test siege should spawn for tank resistance checks");
     require(game.createUnit(AI, UName::GUARDIAN, 15, 12, lane::Mid),
             "test guardian should spawn in siege range");
-    MoveableUnit* testSiege = game.myunits.back().get();
-    MoveableUnit* testGuardian = game.enemys.back().get();
+    MoveableUnit* testSiege = game.playerUnits.back().get();
+    MoveableUnit* testGuardian = game.enemyUnits.back().get();
     const int guardianHealthBefore = testGuardian->Health;
     testSiege->autoAttack(testGuardian);
     const int siegeDamageToGuardian = guardianHealthBefore - testGuardian->Health;
@@ -918,59 +1010,59 @@ int main()
             "guardian tanks should resist siege instead of being countered by it");
 
     game.clear();
-    const Point topExit = game.laneRallyPoint(PLAYER, lane::Top, 0);
-    const Point topMid = game.laneRallyPoint(PLAYER, lane::Top, 1);
-    const Point offLaneSpawn(topExit.x + 4, game.Red_baseP.y + 3);
+    const GridCell topExit = game.laneRallyPoint(PLAYER, lane::Top, 0);
+    const GridCell topMid = game.laneRallyPoint(PLAYER, lane::Top, 1);
+    const GridCell offLaneSpawn(topExit.x + 4, game.Red_baseP.y + 3);
     clearArea(game, topExit, 2);
     clearArea(game, offLaneSpawn, 1);
-    require(game.createUnit(PLAYER, UName::INFANTARY, offLaneSpawn.x, offLaneSpawn.y, lane::Top),
+    require(game.createUnit(PLAYER, UName::INFANTRY, offLaneSpawn.x, offLaneSpawn.y, lane::Top),
             "top-lane rally test unit should spawn ahead of the exit anchor");
-    MoveableUnit* topLaneUnit = game.myunits.back().get();
+    MoveableUnit* topLaneUnit = game.playerUnits.back().get();
     require(topLaneUnit->nextRallyStage == 0,
             "newly spawned units should start at the lane-exit rally stage");
-    Point firstTopRally = game.chooseStrategicRallyPoint(*topLaneUnit);
+    GridCell firstTopRally = game.chooseStrategicRallyPoint(*topLaneUnit);
     require(firstTopRally.x == topExit.x && firstTopRally.y == topExit.y,
             "off-lane units should still route through the selected lane exit anchor");
     topLaneUnit->x = topExit.x;
     topLaneUnit->y = topExit.y;
-    Point secondTopRally = game.chooseStrategicRallyPoint(*topLaneUnit);
+    GridCell secondTopRally = game.chooseStrategicRallyPoint(*topLaneUnit);
     require(secondTopRally.x == topMid.x && secondTopRally.y == topMid.y && topLaneUnit->nextRallyStage == 1,
             "reaching the lane exit should advance to the central lane anchor");
-    const Point topFinalRally = game.laneRallyPoint(PLAYER, lane::Top, lane_geometry::RallyStageCount - 1);
+    const GridCell topFinalRally = game.laneRallyPoint(PLAYER, lane::Top, lane_geometry::RallyStageCount - 1);
     clearArea(game, topFinalRally, 2);
     topLaneUnit->nextRallyStage = 0;
     game.gameTimeSeconds = config::FinalAssaultStartSeconds;
-    const Point finalAssaultRally = game.chooseStrategicRallyPoint(*topLaneUnit);
+    const GridCell finalAssaultRally = game.chooseStrategicRallyPoint(*topLaneUnit);
     require(finalAssaultRally.x == topFinalRally.x && finalAssaultRally.y == topFinalRally.y
                 && topLaneUnit->nextRallyStage == lane_geometry::RallyStageCount - 1,
             "final assault should skip old waypoints but preserve the selected lane's enemy-side approach");
 
     game.clear();
-    const Point botEnemyRally = game.laneRallyPoint(PLAYER, lane::Bot, lane_geometry::RallyStageCount - 1);
+    const GridCell botEnemyRally = game.laneRallyPoint(PLAYER, lane::Bot, lane_geometry::RallyStageCount - 1);
     for (int x = botEnemyRally.x - 6; x <= botEnemyRally.x + 2; ++x) {
         game.setTileID(x, botEnemyRally.y, tile::Empty);
     }
-    require(game.createUnit(PLAYER, UName::INFANTARY, botEnemyRally.x - 2, botEnemyRally.y, lane::Bot),
+    require(game.createUnit(PLAYER, UName::INFANTRY, botEnemyRally.x - 2, botEnemyRally.y, lane::Bot),
             "bot-lane test unit should spawn near the enemy-side rally");
-    MoveableUnit* botLaneUnit = game.myunits.back().get();
+    MoveableUnit* botLaneUnit = game.playerUnits.back().get();
     botLaneUnit->nextRallyStage = lane_geometry::RallyStageCount - 1;
-    Point rallyAfterArrival = game.chooseStrategicRallyPoint(*botLaneUnit);
+    GridCell rallyAfterArrival = game.chooseStrategicRallyPoint(*botLaneUnit);
     require(rallyAfterArrival.x < 0 && botLaneUnit->nextRallyStage >= lane_geometry::RallyStageCount,
             "reaching the bot enemy-side rally should commit the unit to assault");
     botLaneUnit->x = botEnemyRally.x - 5;
     botLaneUnit->y = botEnemyRally.y;
-    Point rallyAfterDetour = game.chooseStrategicRallyPoint(*botLaneUnit);
+    GridCell rallyAfterDetour = game.chooseStrategicRallyPoint(*botLaneUnit);
     require(rallyAfterDetour.x < 0,
             "committed bot-lane units should not re-request old rally points after a detour");
 
     game.clear();
-    const Point finalDuelPoint(game.horizontalTiles / 2, static_cast<int>(game.maze.size()) / 2);
+    const GridCell finalDuelPoint(game.horizontalTiles / 2, static_cast<int>(game.maze.size()) / 2);
     clearArea(game, finalDuelPoint, 2);
-    require(game.createUnit(PLAYER, UName::INFANTARY, finalDuelPoint.x, finalDuelPoint.y, lane::Mid)
-                && game.createUnit(AI, UName::INFANTARY, finalDuelPoint.x + 1, finalDuelPoint.y, lane::Mid),
+    require(game.createUnit(PLAYER, UName::INFANTRY, finalDuelPoint.x, finalDuelPoint.y, lane::Mid)
+                && game.createUnit(AI, UName::INFANTRY, finalDuelPoint.x + 1, finalDuelPoint.y, lane::Mid),
             "final-assault target test units should spawn next to each other");
-    MoveableUnit* finalPlayerUnit = game.myunits.back().get();
-    MoveableUnit* finalAiUnit = game.enemys.back().get();
+    MoveableUnit* finalPlayerUnit = game.playerUnits.back().get();
+    MoveableUnit* finalAiUnit = game.enemyUnits.back().get();
     finalPlayerUnit->deploymentReadyTime = 0.f;
     finalAiUnit->deploymentReadyTime = 0.f;
     finalPlayerUnit->realtimeAttackTimer = 10.f;
@@ -988,30 +1080,30 @@ int main()
             game.setTileID(x, y, tile::Empty);
         }
     }
-    require(game.createUnit(PLAYER, UName::INFANTARY, 10, 15, lane::Mid),
+    require(game.createUnit(PLAYER, UName::INFANTRY, 10, 15, lane::Mid),
             "moving test unit should spawn");
-    require(game.createUnit(PLAYER, UName::INFANTARY, 11, 15, lane::Mid),
+    require(game.createUnit(PLAYER, UName::INFANTRY, 11, 15, lane::Mid),
             "blocking test unit should spawn");
-    MoveableUnit* crowdedMover = game.myunits.front().get();
+    MoveableUnit* crowdedMover = game.playerUnits.front().get();
     crowdedMover->deploymentReadyTime = game.gameTimeSeconds;
     crowdedMover->nextRallyStage = 1;
     crowdedMover->pendingPathGoal = game.laneRallyPoint(PLAYER, lane::Mid, 1);
     crowdedMover->mypath.clear();
-    crowdedMover->mypath.push_back(Point(11, 15));
+    crowdedMover->mypath.push_back(GridCell(11, 15));
     realtime::updateAutoCombat(game, 1.0f);
     require(crowdedMover->x == 11 && crowdedMover->y == 15,
             "combat movement should ignore other unit bodies and allow stacking");
-    require(game.myunits.back()->x == 11 && game.myunits.back()->y == 15,
+    require(game.playerUnits.back()->x == 11 && game.playerUnits.back()->y == 15,
             "the blocking unit should remain stacked on the same cell");
 
     game.clear();
     for (int x = 8; x <= 18; ++x) {
         game.setTileID(x, 15, tile::Empty);
     }
-    require(game.createUnit(PLAYER, UName::INFANTARY, 10, 15, lane::Mid),
+    require(game.createUnit(PLAYER, UName::INFANTRY, 10, 15, lane::Mid),
             "stale path test unit should spawn");
-    MoveableUnit* stalePathUnit = game.myunits.back().get();
-    game.requestPathForUnit(*stalePathUnit, Point(16, 15));
+    MoveableUnit* stalePathUnit = game.playerUnits.back().get();
+    game.requestPathForUnit(*stalePathUnit, GridCell(16, 15));
     stalePathUnit->x = 12;
     stalePathUnit->y = 15;
     for (int i = 0; i < 60 && stalePathUnit->pendingPathRequest != 0; ++i) {
@@ -1029,13 +1121,13 @@ int main()
     for (int x = 8; x <= 18; ++x) {
         game.setTileID(x, 15, tile::Empty);
     }
-    require(game.createUnit(PLAYER, UName::INFANTARY, 10, 15, lane::Mid),
+    require(game.createUnit(PLAYER, UName::INFANTRY, 10, 15, lane::Mid),
             "corrupt path test unit should spawn");
-    MoveableUnit* corruptPathUnit = game.myunits.back().get();
+    MoveableUnit* corruptPathUnit = game.playerUnits.back().get();
     corruptPathUnit->deploymentReadyTime = game.gameTimeSeconds;
     corruptPathUnit->nextRallyStage = 1;
     corruptPathUnit->pendingPathGoal = game.laneRallyPoint(PLAYER, lane::Mid, 1);
-    corruptPathUnit->mypath.push_back(Point(15, 15));
+    corruptPathUnit->mypath.push_back(GridCell(15, 15));
     realtime::updateAutoCombat(game, 1.0f);
     require(corruptPathUnit->x == 10 && corruptPathUnit->y == 15,
             "combat movement should reject non-adjacent path steps instead of teleporting");
@@ -1049,15 +1141,72 @@ int main()
 
     game.clear();
     const int aiCommandBeforeBounty = game.aiCommand;
-    const Point cleanupSpawn = game.findSpawnPointAround(game.Red_baseP);
-    require(game.createUnit(PLAYER, UName::INFANTARY, cleanupSpawn.x, cleanupSpawn.y, lane::Mid),
+    const GridCell cleanupSpawn = game.findSpawnPointAround(game.Red_baseP);
+    require(game.createUnit(PLAYER, UName::INFANTRY, cleanupSpawn.x, cleanupSpawn.y, lane::Mid),
             "test unit should spawn for realtime cleanup");
-    game.myunits.back()->Health = 0;
+    game.playerUnits.back()->Health = 0;
     game.updateRealtime(0.25f);
-    require(game.myunits.empty(),
+    require(game.playerUnits.empty(),
             "realtime update should remove destroyed player units without relying on rendering");
     require(game.aiCommand > aiCommandBeforeBounty,
             "realtime destroyed-unit cleanup should award kill bounty");
+
+    // New objective system: a pathable neutral relay turns combat presence
+    // into capped income. Surge is a real tactical operation, not a UI-only
+    // effect, and replays/rematches must fully reset its state.
+    game.clear();
+    for (int laneIndex = 0; laneIndex < lane::Count; ++laneIndex) {
+        const Game::LaneRelay& relay = game.laneRelays[static_cast<std::size_t>(laneIndex)];
+        require(relay.state.owner == strategy::Neutral
+                    && relay.state.progress == 0.f
+                    && game.isMapCell(relay.point.x, relay.point.y)
+                    && game.isCellWalkableForUnit(relay.point.x, relay.point.y),
+                "every lane should start with a reachable, neutral relay");
+    }
+    const GridCell relayCenter = game.laneRelays[lane::Top].point;
+    require(game.createUnit(PLAYER, UName::INFANTRY, relayCenter.x, relayCenter.y, lane::Top),
+            "a player unit should reach the top relay plaza");
+    const int incomeBeforeRelay = game.resourceIncome(PLAYER);
+    const int commandBeforeCapture = game.playerCommand;
+    game.updateStrategicSystems(10.f);
+    require(game.heldRelayCount(PLAYER) == 1 && game.heldRelayCount(AI) == 0,
+            "holding an uncontested relay should capture it for the player");
+    require(game.resourceIncome(PLAYER) == incomeBeforeRelay + strategy::RelayIncomePerTick,
+            "a captured relay should raise actual economy income");
+    require(game.playerCommand == commandBeforeCapture + strategy::CaptureReward,
+            "first capture should immediately pay a bounded reward");
+    game.updateStrategicSystems(10.f);
+    require(game.playerCommand == commandBeforeCapture + strategy::CaptureReward,
+            "holding the same relay must not repeatedly award capture CMD");
+    MoveableUnit& relayInfantry = *game.playerUnits.back();
+    relayInfantry.Health = std::max(1, relayInfantry.maxHealth() - 40);
+    const int healthBeforeSurge = relayInfantry.Health;
+    const float moveSecondsBeforeSurge = relayInfantry.realtimeMoveStepSeconds();
+    const float attackSecondsBeforeSurge = relayInfantry.realtimeAttackCooldownSeconds();
+    const int commandBeforeSurge = game.playerCommand;
+    require(game.executeOperation(PLAYER, GameOperation(gameop::TacticalSurge, lane::Top)),
+            "Surge should trigger when a lane has troops and enough CMD");
+    require(game.playerCommand == commandBeforeSurge - strategy::SurgeCost
+                && relayInfantry.Health > healthBeforeSurge
+                && game.isSurgeActive(PLAYER, lane::Top)
+                && !game.isSurgeActive(PLAYER, lane::Mid),
+            "Surge must spend CMD, heal and buff only its chosen lane");
+    require(relayInfantry.realtimeMoveStepSeconds() < moveSecondsBeforeSurge
+                && relayInfantry.realtimeAttackCooldownSeconds() < attackSecondsBeforeSurge
+                && game.surgeDamageMultiplier(PLAYER, lane::Top) > 1.f,
+            "Surge should change real damage and combat tempo");
+    require(!game.executeOperation(PLAYER, GameOperation(gameop::TacticalSurge, lane::Top)),
+            "Surge cannot be spammed while active or cooling down");
+    game.updateStrategicSystems(strategy::SurgeDurationSeconds + 0.5f);
+    require(!game.isSurgeActive(PLAYER, lane::Top) && !game.canTriggerSurge(PLAYER, lane::Top),
+            "Surge should expire before its cooldown finishes");
+    game.updateStrategicSystems(strategy::SurgeCooldownSeconds);
+    require(game.canTriggerSurge(PLAYER, lane::Top),
+            "Surge should become available when the cooldown ends");
+    game.clear();
+    require(game.heldRelayCount(PLAYER) == 0 && game.heldRelayCount(AI) == 0
+                && game.surgeCooldown[PLAYER] == 0.f && game.surgeLane[PLAYER] == -1,
+            "restarting the match must reset relays and active cooldowns");
 
     return 0;
 }

@@ -8,6 +8,8 @@ struct CliOptions
     bool simulatePlayer = false;
     bool simulateIgnoreGameOver = false;
     bool trainPolicies = false;
+    bool quickMatch = false;
+    bool easyAI = false;
     ScriptedPlan scriptedPlan = ScriptedPlan::Balanced;
     float simulateSeconds = 120.f;
     float simulateDt = 0.10f;

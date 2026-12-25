@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"
+      viewBox="0 0 96 96" role="img" aria-label="player tower">
+      <defs>
+        <linearGradient id="enamel" x1="0" y1="0" x2="0.88" y2="1">
+          <stop stop-color="#FFC188"/><stop offset="0.27" stop-color="#D95738"/>
+          <stop offset="1" stop-color="#8B3C28"/>
+        </linearGradient>
+        <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0.38" stop-color="#CFD7BD"/><stop offset="0.39" stop-color="#8DA99D"/>
+          <stop offset="0.72" stop-color="#8DA99D"/><stop offset="0.73" stop-color="#456564"/>
+        </linearGradient>
+        <linearGradient id="midnight" x1="0" y1="0" x2="1" y2="1">
+          <stop stop-color="#435563"/><stop offset="1" stop-color="#152633"/>
+        </linearGradient>
+        <linearGradient id="gold" x1="0" y1="0" x2="0.8" y2="1">
+          <stop stop-color="#FFF0B1"/><stop offset="0.45" stop-color="#F5C46C"/>
+          <stop offset="1" stop-color="#A16A3D"/>
+        </linearGradient>
+        <radialGradient id="magic" cx="50%" cy="35%" r="70%">
+          <stop stop-color="#FFFFFF"/><stop offset="0.23" stop-color="#FFC188"/>
+          <stop offset="0.73" stop-color="#D95738"/><stop offset="1" stop-color="#8B3C28"/>
+        </radialGradient>
+        <filter id="softGlow" x="-45%" y="-45%" width="190%" height="190%">
+          <feGaussianBlur stdDeviation="2.5"/>
+        </filter>
+      </defs><g stroke="#19393C" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="48" cy="84" rx="37" ry="8" fill="#132530" opacity=".45" stroke="none"/>
+      <path d="M23 70 L72 70 79 84 18 84Z" fill="url(#midnight)"/>
+      <path d="M31 33 L65 33 70 74 48 82 26 74Z" fill="url(#metal)"/>
+      <path d="M27 35 L48 22 69 35 65 45 30 45Z" fill="url(#enamel)"/>
+      <path d="M36 21 L48 4 60 21 56 37 40 37Z" fill="url(#enamel)"/>
+      <path d="M43 17 L48 8 53 17 52 28 48 32 44 27Z" fill="url(#magic)"/>
+      <path d="M32 49 L47 44 62 49 59 70 47 76 34 70Z" fill="url(#midnight)"/>
+      <path d="M43 56 L51 56 52 72 42 72Z" fill="url(#gold)"/>
+      <path d="M26 50 L18 42 23 29 33 35Z" fill="url(#metal)"/>
+      <path d="M68 50 L77 42 72 29 63 35Z" fill="url(#metal)"/>
+      </g><g transform="translate(47 43) scale(0.45)">
+      <path d="M0 -9 L8 0 0 10 -8 0Z" fill="url(#magic)" stroke="#152D39" stroke-width="2"/>
+      <path d="M0 -6 L2 -1 0 6 -2 -1Z" fill="#F9DCBF" opacity=".72"/>
+      </g></svg>

@@ -7,33 +7,13 @@ namespace config
     inline constexpr int MapTilesY = 30;
     inline constexpr int MapWidth = TileSize * MapTilesX;
     inline constexpr int MapHeight = TileSize * MapTilesY;
-    inline constexpr int PanelWidth = 260;
+    inline constexpr int PanelWidth = 344;
     inline constexpr int WindowWidth = MapWidth + PanelWidth;
-    inline constexpr int WindowHeight = MapHeight;
+    inline constexpr int MapTop = 68;
+    inline constexpr int WindowHeight = MapTop + MapHeight + 40;
     inline constexpr int MaxUnits = 96;
 
     inline constexpr int PanelX = MapWidth;
-    inline constexpr int PanelPadding = 14;
-    inline constexpr int ButtonX = PanelX + 18;
-    inline constexpr int EconomyButtonY = 250;
-    inline constexpr int EndTurnButtonY = 294;
-    inline constexpr int HelpButtonY = 680;
-    inline constexpr int BuildBarracksY = 374;
-    inline constexpr int BuildInfantryY = 416;
-    inline constexpr int BuildShooterY = 458;
-    inline constexpr int BuildCavalryY = 500;
-    inline constexpr int BuildSiegeY = 542;
-    inline constexpr int BuildGuardianY = 584;
-    inline constexpr int BuildTowerY = 626;
-    inline constexpr int SideButtonWidth = PanelWidth - 36;
-    inline constexpr int SideButtonHeight = 38;
-    inline constexpr int MasteryButtonWidth = 74;
-    inline constexpr int MasteryButtonHeight = 32;
-    inline constexpr int MasteryButtonInsetY = 3;
-    inline constexpr int UnitButtonWidth = SideButtonWidth - MasteryButtonWidth - 8;
-    inline constexpr int MasteryButtonX = ButtonX + UnitButtonWidth + 8;
-    inline constexpr int UnitTextureSize = 96;
-    inline constexpr float UnitSpriteScale = 0.86f;
     inline constexpr int BaseFootprintSize = 2;
 
     inline constexpr int PathStraightCost = 10;
@@ -70,9 +50,8 @@ namespace config
     inline constexpr float LogisticsTrainTimeReduction = 0.12f;
     inline constexpr float LogisticsTrainTimeFloor = 0.48f;
     inline constexpr float MiningIncomeBonus = 0.18f;
-    inline constexpr float AttackCooldownFloor = 0.50f;
     inline constexpr float AggroMemorySeconds = 5.0f;
-    inline constexpr float ArmyWaveIntervalSeconds = 18.0f;
+    inline constexpr float ArmyWaveIntervalSeconds = 8.f;
     inline constexpr int RewardRerollsPerChoice = 1;
     // Tiles scanned for nearby enemies while units are still following lane
     // rally points. Keep these above attack range so armies peel before melee.
@@ -84,8 +63,8 @@ namespace config
     inline constexpr int WarChestBaseBonus = 80;
     inline constexpr int WarChestTechBonus = 12;
     inline constexpr float BuildingDamageFactor = 0.62f;
-    inline constexpr int BarracksHealth = 1220;
-    inline constexpr int DefenseTowerHealth = 980;
+    inline constexpr int BarracksHealth = 760;
+    inline constexpr int DefenseTowerHealth = 620;
     inline constexpr int DefenseTowerDamage = 24;
     inline constexpr int DefenseTowerRange = 7;
     inline constexpr int DefenseTowerSplashDamage = 10;
@@ -94,7 +73,7 @@ namespace config
     inline constexpr int TowerPlacementPreferredSpacing = 3;
     inline constexpr int BaseDefenseDamage = 34;
     inline constexpr int BaseDefenseRange = 8;
-    inline constexpr int BaseHealth = 3400;
+    inline constexpr int BaseHealth = 1800;
     inline constexpr float BaseProtectionEarlyEnd = 150.f;
     inline constexpr float BaseProtectionMidEnd = 300.f;
     inline constexpr float BaseProtectionLateEnd = 450.f;
@@ -105,8 +84,8 @@ namespace config
     inline constexpr float EscalationDamagePerMinute = 0.25f;
     inline constexpr float EscalationDamageCap = 3.00f;
     inline constexpr int OvertimeHQAssaultRadius = 9;
-    inline constexpr int CommandZonePressureRadius = 11;
-    inline constexpr int CommandZoneDamagePerUnit = 6;
+    inline constexpr int CommandZonePressureRadius = 10;
+    inline constexpr int CommandZoneDamagePerUnit = 24;
     inline constexpr int CommandZoneDamageCap = 150;
     inline constexpr float TechOvertimeDiscountStart = 540.f;
     inline constexpr float TechOvertimeDiscountPerMinute = 0.10f;

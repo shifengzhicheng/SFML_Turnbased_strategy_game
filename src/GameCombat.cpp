@@ -1,29 +1,16 @@
 #include "Game.h"
 #include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
 #include "LaneGeometry.h"
-#include "RealtimeConfig.h"
 #include "PerkMechanics.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <limits>
-#include <utility>
 
-using namespace sf;
-using namespace std;
 using namespace game_internal;
 
 void Game::updateDefenseTowers(float dt)
 {
-    const auto distanceSquared = [](Point a, Point b) {
-        const int dx = a.x - b.x;
-        const int dy = a.y - b.y;
-        return dx * dx + dy * dy;
-    };
     for (auto& building : buildings) {
         if (!building.complete || building.type != building::DefenseTower) {
             continue;
@@ -43,11 +30,11 @@ void Game::updateDefenseTowers(float dt)
             if (candidate == nullptr || candidate->Health <= 0 || candidate->myteam == building.team) {
                 return;
             }
-            const int dist = distanceSquared(building.point, Point(candidate->x, candidate->y));
+            const int dist = distanceSquared(building.point, GridCell(candidate->x, candidate->y));
             if (dist > rangeSquared) {
                 return;
             }
-            if (!hasLineOfSightForTower(building.point, Point(candidate->x, candidate->y), building.team)) {
+            if (!hasLineOfSightForTower(building.point, GridCell(candidate->x, candidate->y), building.team)) {
                 return;
             }
             int score = dist * 10;
@@ -64,12 +51,12 @@ void Game::updateDefenseTowers(float dt)
         };
 
         if (building.team == PLAYER) {
-            for (auto& enemy : enemys) {
+            for (auto& enemy : enemyUnits) {
                 considerTarget(enemy.get());
             }
         }
         else {
-            for (auto& playerUnit : myunits) {
+            for (auto& playerUnit : playerUnits) {
                 considerTarget(playerUnit.get());
             }
         }
@@ -86,29 +73,29 @@ void Game::updateDefenseTowers(float dt)
         target->Health -= damage;
 
         const sf::Vector2f towerCenter(
-            building.point.x * SqureSize + SqureSize / 2.f,
-            building.point.y * SqureSize + SqureSize / 2.f);
-        addAttackEffect(towerCenter, unitCenter(*target), building.team == PLAYER ? sf::Color(255, 211, 84) : sf::Color(118, 178, 255));
-        target->playFlash(sf::Color(255, 146, 112, 255), 0.18f);
-        addFloatingText(unitCenter(*target) + sf::Vector2f(0.f, -14.f),
-                        "-" + std::to_string(damage), sf::Color(255, 218, 112), 13);
+            building.point.x * config::TileSize + config::TileSize / 2.f,
+            building.point.y * config::TileSize + config::TileSize / 2.f);
+        const auto color = building.team == PLAYER ? sf::Color(255, 211, 84) : sf::Color(118, 178, 255);
+        const float delay = effects.beam(gameTimeSeconds, towerCenter, *target, color, damage);
+        addFloatingText(unitCenter(*target) + sf::Vector2f(0.f, -48.f),
+                        "-" + std::to_string(damage), sf::Color(255, 218, 112), 13, delay);
 
         if (splashDamage > 0 && towerMechanics.splashRadius > 0) {
-            const Point impact(target->x, target->y);
+            const GridCell impact(target->x, target->y);
             const int splashRadiusSquared = towerMechanics.splashRadius * towerMechanics.splashRadius;
             auto applySplash = [&](MoveableUnit& candidate) {
                 if (&candidate == target || candidate.Health <= 0 || candidate.myteam == building.team) {
                     return;
                 }
-                if (distanceSquared(impact, Point(candidate.x, candidate.y)) > splashRadiusSquared) {
+                if (distanceSquared(impact, GridCell(candidate.x, candidate.y)) > splashRadiusSquared) {
                     return;
                 }
                 candidate.Health -= splashDamage;
-                candidate.playFlash(sf::Color(255, 190, 105, 230), 0.12f);
-                addFloatingText(unitCenter(candidate) + sf::Vector2f(0.f, -10.f),
-                                "-" + std::to_string(splashDamage), sf::Color(255, 195, 110), 11);
+                effects.beam(gameTimeSeconds, towerCenter, candidate, color, splashDamage, true);
+                addFloatingText(unitCenter(candidate) + sf::Vector2f(0.f, -46.f),
+                                "-" + std::to_string(splashDamage), sf::Color(255, 195, 110), 11, delay);
             };
-            auto& victims = building.team == PLAYER ? enemys : myunits;
+            auto& victims = building.team == PLAYER ? enemyUnits : playerUnits;
             for (auto& victim : victims) {
                 applySplash(*victim);
             }
@@ -118,7 +105,7 @@ void Game::updateDefenseTowers(float dt)
 
 void Game::updateBaseDefenses(float dt)
 {
-    const auto fireFromBase = [this, dt](DisMoveableUnit* base, int team, float& timer) {
+    const auto fireFromBase = [this, dt](Headquarters* base, int team, float& timer) {
         if (base == nullptr || base->Health <= 0) {
             return;
         }
@@ -131,13 +118,13 @@ void Game::updateBaseDefenses(float dt)
 
         Unit* target = nullptr;
         int bestScore = std::numeric_limits<int>::max();
-        const Point basePoint(base->x, base->y);
+        const GridCell basePoint(base->x, base->y);
         const int rangeSquared = config::BaseDefenseRange * config::BaseDefenseRange;
         auto considerTarget = [&](Unit* candidate) {
             if (candidate == nullptr || candidate->Health <= 0 || candidate->myteam == team) {
                 return;
             }
-            const int score = distanceSquared(basePoint, Point(candidate->x, candidate->y));
+            const int score = distanceSquared(basePoint, GridCell(candidate->x, candidate->y));
             if (score <= rangeSquared && score < bestScore) {
                 bestScore = score;
                 target = candidate;
@@ -145,12 +132,12 @@ void Game::updateBaseDefenses(float dt)
         };
 
         if (team == PLAYER) {
-            for (auto& enemy : enemys) {
+            for (auto& enemy : enemyUnits) {
                 considerTarget(enemy.get());
             }
         }
         else {
-            for (auto& playerUnit : myunits) {
+            for (auto& playerUnit : playerUnits) {
                 considerTarget(playerUnit.get());
             }
         }
@@ -164,9 +151,9 @@ void Game::updateBaseDefenses(float dt)
         const int damage = std::max(1, static_cast<int>(std::round(
             static_cast<float>(config::BaseDefenseDamage) * damageMultiplier(team))));
         target->Health -= damage;
-        const sf::Vector2f origin(base->x * SqureSize + SqureSize, base->y * SqureSize + SqureSize);
-        addAttackEffect(origin, unitCenter(*target), team == PLAYER ? sf::Color(255, 231, 142) : sf::Color(126, 184, 255));
-        target->playFlash(sf::Color(255, 170, 105, 255), 0.16f);
+        const sf::Vector2f origin(base->x * config::TileSize + config::TileSize, base->y * config::TileSize + config::TileSize);
+        effects.beam(gameTimeSeconds, origin, *target,
+                     team == PLAYER ? sf::Color(255, 231, 142) : sf::Color(126, 184, 255), damage);
     };
 
     fireFromBase(Base_red.get(), PLAYER, playerBaseAttackTimer);
@@ -181,21 +168,21 @@ Building* Game::chooseBuildingTarget(MoveableUnit& unit)
 
     Building* best = nullptr;
     int bestScore = std::numeric_limits<int>::max();
-    const Point current(unit.x, unit.y);
+    const GridCell current(unit.x, unit.y);
     const int safeLane = std::clamp(unit.laneIndex, 0, lane::Count - 1);
-    const int mapH = height / SqureSize;
-    const int mapW = width / SqureSize;
+    const int mapH = config::MapTilesY;
+    const int mapW = config::MapTilesX;
     const int centerY = mapH / 2;
     const bool deepInEnemyTerritory = unit.myteam == PLAYER
         ? current.x >= mapW * 3 / 5
         : current.x <= mapW * 2 / 5;
-    const Point enemyBase = unit.myteam == PLAYER ? Blue_baseP : Red_baseP;
-    if (gameTimeSeconds >= config::EscalationStartSeconds
+    const GridCell enemyBase = unit.myteam == PLAYER ? Blue_baseP : Red_baseP;
+    if (gameTimeSeconds >= escalationStartSeconds()
         && distanceSquared(current, enemyBase)
             <= config::OvertimeHQAssaultRadius * config::OvertimeHQAssaultRadius) {
         return nullptr;
     }
-    const Point laneEntry = laneRallyPoint(unit.myteam, safeLane, lane_geometry::RallyStageCount - 1);
+    const GridCell laneEntry = laneRallyPoint(unit.myteam, safeLane, lane_geometry::RallyStageCount - 1);
 
     for (auto& building : buildings) {
         if (building.team == unit.myteam || building.health <= 0 || !building.complete) {
@@ -242,7 +229,7 @@ Building* Game::chooseBuildingTarget(MoveableUnit& unit)
         }
 
         const int lanePenalty = std::abs(building.point.y - laneEntry.y) * (safeLane == lane::Mid ? 8 : 18);
-        const Point standPoint = findAttackStandPoint(unit, building);
+        const GridCell standPoint = findAttackStandPoint(unit, building);
         const bool clearStand = standPoint.x >= 0
             && distanceSquared(standPoint, building.point) <= unit.myAttackRange() * unit.myAttackRange()
             && hasLineOfSight(standPoint, building.point);
@@ -256,18 +243,23 @@ Building* Game::chooseBuildingTarget(MoveableUnit& unit)
     return best;
 }
 
-Point Game::chooseStrategicRallyPoint(MoveableUnit& unit)
+GridCell Game::chooseStrategicRallyPoint(MoveableUnit& unit)
 {
-    const Point current(unit.x, unit.y);
-    const int mapW = width / SqureSize;
+    const GridCell current(unit.x, unit.y);
+    const int mapW = config::MapTilesX;
     const int enemyTeam = unit.myteam == PLAYER ? AI : PLAYER;
     const bool enemyProductionBroken = gameTimeSeconds > 420.f
         && completedBuildingCount(enemyTeam, building::Barracks) == 0
         && completedBuildingCount(enemyTeam, building::DefenseTower) == 0;
     const bool onEnemyHalf = unit.myteam == PLAYER ? current.x > mapW / 2 : current.x < mapW / 2;
+    if (!finalAssaultActive() && guardRelay[unit.myteam][unit.laneIndex] && unit.nextRallyStage >= 2) {
+        const GridCell relay = laneRelays[unit.laneIndex].point;
+        const int radius = strategy::CaptureRadiusTiles;
+        return distanceSquared(current, relay) <= radius * radius ? current : relay;
+    }
     if (enemyProductionBroken && onEnemyHalf) {
         unit.nextRallyStage = 3;
-        return Point(-1, -1);
+        return GridCell(-1, -1);
     }
 
     if (finalAssaultActive()) {
@@ -284,7 +276,12 @@ Point Game::chooseStrategicRallyPoint(MoveableUnit& unit)
     // it should commit to the base instead of walking backward after a detour.
     while (unit.nextRallyStage < lane_geometry::RallyStageCount) {
         const int stage = unit.nextRallyStage;
-        const Point laneGoal = laneRallyPoint(unit.myteam, unit.laneIndex, stage);
+        const GridCell laneGoal = laneRallyPoint(unit.myteam, unit.laneIndex, stage);
+        if (stage == 2 && !finalAssaultActive() &&
+            laneRelays[unit.laneIndex].state.owner != unit.myteam) {
+            const int radius = strategy::CaptureRadiusTiles;
+            return distanceSquared(current, laneGoal) <= radius * radius ? current : laneGoal;
+        }
         const bool finalStage = stage == lane_geometry::RallyStageCount - 1;
         const bool crossedStage = unit.myteam == PLAYER
             ? current.x >= laneGoal.x - 1
@@ -301,7 +298,7 @@ Point Game::chooseStrategicRallyPoint(MoveableUnit& unit)
         ++unit.nextRallyStage;
     }
 
-    return Point(-1, -1);
+    return GridCell(-1, -1);
 }
 
 bool Game::canAttackBuilding(const MoveableUnit& unit, const Building& building) const
@@ -310,7 +307,7 @@ bool Game::canAttackBuilding(const MoveableUnit& unit, const Building& building)
         return false;
     }
     const int range = std::max(1, unit.myAttackRange());
-    const Point unitPoint(unit.x, unit.y);
+    const GridCell unitPoint(unit.x, unit.y);
     return distanceSquared(unitPoint, building.point) <= range * range
         && hasLineOfSight(unitPoint, building.point);
 }
@@ -335,15 +332,13 @@ void Game::autoAttackBuilding(MoveableUnit& unit, Building& building)
         typeFactor = 1.24f;
     }
     const int damage = std::max(1, static_cast<int>(std::round(static_cast<float>(unit.myattack())
-        * unitDamageMultiplier(unit.myteam, unit.unitName) * config::BuildingDamageFactor
+        * unitDamageMultiplier(unit.myteam, unit.unitName) * surgeDamageMultiplier(unit.myteam, unit.laneIndex)
+        * config::BuildingDamageFactor
         * typeFactor * structureDamageEscalation())));
     building.health -= damage;
 
-    const sf::Vector2f origin(building.point.x * SqureSize + SqureSize / 2.f, building.point.y * SqureSize + SqureSize / 2.f);
-    const sf::Vector2f attackVector = origin - unitCenter(unit);
-    unit.playFlash(sf::Color(255, 245, 180, 255), 0.14f);
-    unit.playAction(attackVector, 0.16f);
-    addUnitAttackEffect(unit.unitName, unitCenter(unit), origin,
-                        unit.myteam == PLAYER ? sf::Color(255, 211, 84) : sf::Color(118, 178, 255));
-    addFloatingText(origin + sf::Vector2f(0.f, -14.f), "-" + std::to_string(damage), sf::Color(255, 218, 112), 12);
+    const sf::Vector2f origin(building.point.x * config::TileSize + config::TileSize / 2.f, building.point.y * config::TileSize + config::TileSize / 2.f);
+    const auto color = unit.myteam == PLAYER ? sf::Color(255, 211, 84) : sf::Color(118, 178, 255);
+    const float delay = effects.strike(gameTimeSeconds, unit, origin, color, damage);
+    addFloatingText(origin + sf::Vector2f(0.f, -46.f), "-" + std::to_string(damage), sf::Color(255, 218, 112), 12, delay);
 }

@@ -13,28 +13,25 @@ namespace viewport
         const float windowAspect = windowWidth / windowHeight;
         const float logicalAspect = safeLogicalWidth / safeLogicalHeight;
 
-        sf::FloatRect normalized(0.f, 0.f, 1.f, 1.f);
+        sf::FloatRect normalized({0.f, 0.f}, {1.f, 1.f});
         if (windowAspect > logicalAspect) {
-            normalized.width = logicalAspect / windowAspect;
-            normalized.left = (1.f - normalized.width) * 0.5f;
+            normalized.size.x = logicalAspect / windowAspect;
+            normalized.position.x = (1.f - normalized.size.x) * 0.5f;
         }
         else if (windowAspect < logicalAspect) {
-            normalized.height = windowAspect / logicalAspect;
-            normalized.top = (1.f - normalized.height) * 0.5f;
+            normalized.size.y = windowAspect / logicalAspect;
+            normalized.position.y = (1.f - normalized.size.y) * 0.5f;
         }
 
         return Layout{
             normalized,
-            sf::FloatRect(normalized.left * windowWidth,
-                          normalized.top * windowHeight,
-                          normalized.width * windowWidth,
-                          normalized.height * windowHeight)
+            sf::FloatRect({normalized.position.x * windowWidth, normalized.position.y * windowHeight}, {normalized.size.x * windowWidth, normalized.size.y * windowHeight})
         };
     }
 
     sf::View makeView(sf::Vector2u windowSize, sf::Vector2f logicalSize, sf::Vector2f logicalOffset)
     {
-        sf::View view(sf::FloatRect(0.f, 0.f, logicalSize.x, logicalSize.y));
+        sf::View view(sf::FloatRect({0.f, 0.f}, {logicalSize.x, logicalSize.y}));
         view.move(logicalOffset);
         view.setViewport(calculate(windowSize, logicalSize).normalized);
         return view;
@@ -43,10 +40,10 @@ namespace viewport
     sf::Vector2f mapPixelToLogical(sf::Vector2i pixel, sf::Vector2u windowSize, sf::Vector2f logicalSize)
     {
         const Layout layout = calculate(windowSize, logicalSize);
-        const float width = std::max(1.f, layout.pixels.width);
-        const float height = std::max(1.f, layout.pixels.height);
+        const float width = std::max(1.f, layout.pixels.size.x);
+        const float height = std::max(1.f, layout.pixels.size.y);
         return sf::Vector2f(
-            (static_cast<float>(pixel.x) - layout.pixels.left) * logicalSize.x / width,
-            (static_cast<float>(pixel.y) - layout.pixels.top) * logicalSize.y / height);
+            (static_cast<float>(pixel.x) - layout.pixels.position.x) * logicalSize.x / width,
+            (static_cast<float>(pixel.y) - layout.pixels.position.y) * logicalSize.y / height);
     }
 }

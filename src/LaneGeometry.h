@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Config.h"
-#include "Point.h"
+#include "GridCell.h"
 
 #include <algorithm>
 #include <array>
@@ -34,7 +34,7 @@ namespace lane_geometry
         }
     }
 
-    inline std::array<Point, 3> laneWaypoints(int mapW, int mapH, int laneIndex)
+    inline std::array<GridCell, 3> laneWaypoints(int mapW, int mapH, int laneIndex)
     {
         const int laneY = laneAnchorY(mapH, laneIndex);
         const int middle = centerY(mapH);
@@ -46,20 +46,20 @@ namespace lane_geometry
         case lane::Top: {
             const int shoulderY = std::min(laneY + 2, middle - 2);
             const int crestY = std::max(3, laneY - 2);
-            return {Point(x0, shoulderY), Point(x1, crestY), Point(x2, shoulderY)};
+            return {GridCell(x0, shoulderY), GridCell(x1, crestY), GridCell(x2, shoulderY)};
         }
         case lane::Bot: {
             const int shoulderY = std::max(laneY - 2, middle + 2);
             const int crestY = std::min(mapH - 4, laneY + 2);
-            return {Point(x0, shoulderY), Point(x1, crestY), Point(x2, shoulderY)};
+            return {GridCell(x0, shoulderY), GridCell(x1, crestY), GridCell(x2, shoulderY)};
         }
         case lane::Mid:
         default:
-            return {Point(x0, middle), Point(x1, middle), Point(x2, middle)};
+            return {GridCell(x0, middle), GridCell(x1, middle), GridCell(x2, middle)};
         }
     }
 
-    inline std::array<Point, RallyStageCount> laneRallyWaypoints(int mapW, int mapH, int laneIndex)
+    inline std::array<GridCell, RallyStageCount> laneRallyWaypoints(int mapW, int mapH, int laneIndex)
     {
         const int middle = centerY(mapH);
         const int laneY = laneAnchorY(mapH, laneIndex);
@@ -74,48 +74,48 @@ namespace lane_geometry
             const int baseExitY = std::max(3, middle - 3);
             const int shoulderY = std::min(laneY + 2, middle - 2);
             const int crestY = std::max(3, laneY - 2);
-            return {Point(x0, baseExitY), Point(x1, shoulderY), Point(x2, crestY),
-                    Point(x3, shoulderY), Point(x4, baseExitY)};
+            return {GridCell(x0, baseExitY), GridCell(x1, shoulderY), GridCell(x2, crestY),
+                    GridCell(x3, shoulderY), GridCell(x4, baseExitY)};
         }
         case lane::Bot: {
             const int baseExitY = std::min(mapH - 4, middle + 3);
             const int shoulderY = std::max(laneY - 2, middle + 2);
             const int crestY = std::min(mapH - 4, laneY + 2);
-            return {Point(x0, baseExitY), Point(x1, shoulderY), Point(x2, crestY),
-                    Point(x3, shoulderY), Point(x4, baseExitY)};
+            return {GridCell(x0, baseExitY), GridCell(x1, shoulderY), GridCell(x2, crestY),
+                    GridCell(x3, shoulderY), GridCell(x4, baseExitY)};
         }
         case lane::Mid:
         default:
-            return {Point(x0, middle), Point(x1, middle), Point(x2, middle),
-                    Point(x3, middle), Point(x4, middle)};
+            return {GridCell(x0, middle), GridCell(x1, middle), GridCell(x2, middle),
+                    GridCell(x3, middle), GridCell(x4, middle)};
         }
     }
 
-    inline Point laneWaypoint(int mapW, int mapH, int laneIndex, int stage, bool reverse)
+    inline GridCell laneWaypoint(int mapW, int mapH, int laneIndex, int stage, bool reverse)
     {
         const auto points = laneWaypoints(mapW, mapH, laneIndex);
         const int safeStage = std::clamp(stage, 0, 2);
         return reverse ? points[2 - safeStage] : points[safeStage];
     }
 
-    inline Point laneRallyWaypoint(int mapW, int mapH, int laneIndex, int stage, bool reverse)
+    inline GridCell laneRallyWaypoint(int mapW, int mapH, int laneIndex, int stage, bool reverse)
     {
         const auto points = laneRallyWaypoints(mapW, mapH, laneIndex);
         const int safeStage = std::clamp(stage, 0, RallyStageCount - 1);
         return reverse ? points[RallyStageCount - 1 - safeStage] : points[safeStage];
     }
 
-    inline std::array<Point, RallyStageCount + 2> laneRoute(int mapW, int mapH, int laneIndex)
+    inline std::array<GridCell, RallyStageCount + 2> laneRoute(int mapW, int mapH, int laneIndex)
     {
         const auto points = laneRallyWaypoints(mapW, mapH, laneIndex);
         return {
-            Point(5, centerY(mapH)),
+            GridCell(5, centerY(mapH)),
             points[0],
             points[1],
             points[2],
             points[3],
             points[4],
-            Point(std::max(5, mapW - 7), centerY(mapH))
+            GridCell(std::max(5, mapW - 6), centerY(mapH))
         };
     }
 
@@ -123,8 +123,8 @@ namespace lane_geometry
     {
         const auto route = laneRoute(mapW, mapH, laneIndex);
         for (std::size_t i = 1; i < route.size(); ++i) {
-            const Point a = route[i - 1];
-            const Point b = route[i];
+            const GridCell a = route[i - 1];
+            const GridCell b = route[i];
             const int minX = std::min(a.x, b.x);
             const int maxX = std::max(a.x, b.x);
             if (x < minX || x > maxX || minX == maxX) {

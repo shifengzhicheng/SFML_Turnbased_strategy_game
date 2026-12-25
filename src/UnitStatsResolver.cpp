@@ -30,7 +30,6 @@ UnitComputedStats resolveUnitStats(const UnitDefinition& definition, const TeamS
     if (mechanics.attackRangeCap > 0) {
         stats.attackRange = std::min(stats.attackRange, mechanics.attackRangeCap);
     }
-    stats.attackCooldownMultiplier = 1.f;
     stats.buildingDamageMultiplier = mechanics.buildingDamageMultiplier;
     return stats;
 }

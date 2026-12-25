@@ -27,7 +27,7 @@ namespace game_internal
     inline int countUnitsNamed(const std::list<std::unique_ptr<MoveableUnit>>& units, int name)
     {
         return static_cast<int>(std::count_if(units.begin(), units.end(), [name](const std::unique_ptr<MoveableUnit>& unit) {
-            return unit->unitName == name;
+            return unit->Health > 0 && unit->unitName == name;
         }));
     }
 
@@ -38,22 +38,6 @@ namespace game_internal
             return team == PLAYER ? tile::Player_Tower : tile::Enemy_Tower;
         }
         return team == PLAYER ? tile::Player_Barracks : tile::Enemy_Barracks;
-    }
-
-    inline float buildingSeconds(int type)
-    {
-        if (const BuildingDefinition* definition = findBuildingDefinition(type)) {
-            return definition->buildSeconds;
-        }
-        return realtime::BarracksBuildSeconds;
-    }
-
-    inline int buildingMaxHealth(int type)
-    {
-        if (const BuildingDefinition* definition = findBuildingDefinition(type)) {
-            return definition->maxHealth;
-        }
-        return config::BarracksHealth;
     }
 
     inline int buildingCommandCost(int type)

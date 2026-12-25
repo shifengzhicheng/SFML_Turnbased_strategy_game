@@ -1,22 +1,12 @@
 #include "Game.h"
 #include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
 #include "UnitDefinition.h"
 #include "PerkMechanics.h"
 #include "UnitStatsResolver.h"
 #include "UnitUpgradeDefinition.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdlib>
-#include <limits>
-#include <utility>
 
-using namespace sf;
-using namespace std;
 using namespace game_internal;
 
 namespace
@@ -47,8 +37,8 @@ namespace
 
     bool baseCounter(int attacker, int defender)
     {
-        return (attacker == UName::SHOOTER && defender == UName::INFANTARY)
-            || (attacker == UName::INFANTARY && defender == UName::CAVALRY)
+        return (attacker == UName::SHOOTER && defender == UName::INFANTRY)
+            || (attacker == UName::INFANTRY && defender == UName::CAVALRY)
             || (attacker == UName::CAVALRY && (defender == UName::SHOOTER || defender == UName::SIEGE));
     }
 }
@@ -64,7 +54,7 @@ int Game::buildingCap(int team, int type) const
         return std::min(config::TowerCap,
                         config::TowerBaseCap + tech / 4 + economy / 3 + perkLevel(team, perk::TowerCraft) / 2);
     }
-    return static_cast<int>(resources.size());
+    return 0;
 }
 
 float Game::damageMultiplier(int team) const
@@ -81,21 +71,17 @@ float Game::unitDamageMultiplier(int team, int unitName) const
     return resolvedStatsForTeam(*this, team, unitName).damageMultiplier;
 }
 
+int Game::unitMaxHealth(int team, int unitName) const
+{
+    return resolvedStatsForTeam(*this, team, unitName).maxHealth;
+}
+
 float Game::unitHealthMultiplier(int team, int unitName) const
 {
     if (!isTrainableUnit(unitName)) {
         return 1.f;
     }
     return resolvedStatsForTeam(*this, team, unitName).healthMultiplier;
-}
-
-float Game::unitAttackCooldownMultiplier(int team, int unitName) const
-{
-    if (!isTrainableUnit(unitName)) {
-        return 1.f;
-    }
-    return std::clamp(resolvedStatsForTeam(*this, team, unitName).attackCooldownMultiplier,
-                      config::AttackCooldownFloor, 1.f);
 }
 
 float Game::unitBuildingDamageMultiplier(int team, int unitName) const
@@ -156,12 +142,12 @@ bool Game::counterApplies(int attackerTeam, int attackerUnitName, int defenderTe
     }
     if (defenderUnitName == UName::CAVALRY) {
         const UnitMechanics cavalry = unitMechanicsFor(UName::CAVALRY, perkLevelsForTeam(*this, defenderTeam));
-        if (cavalry.ignoresInfantryCounter && attackerUnitName == UName::INFANTARY) {
+        if (cavalry.ignoresInfantryCounter && attackerUnitName == UName::INFANTRY) {
             return false;
         }
     }
-    if (defenderUnitName == UName::INFANTARY) {
-        const UnitMechanics infantry = unitMechanicsFor(UName::INFANTARY, perkLevelsForTeam(*this, defenderTeam));
+    if (defenderUnitName == UName::INFANTRY) {
+        const UnitMechanics infantry = unitMechanicsFor(UName::INFANTRY, perkLevelsForTeam(*this, defenderTeam));
         if (infantry.ignoresShooterCounter && attackerUnitName == UName::SHOOTER) {
             return false;
         }
@@ -203,8 +189,7 @@ float Game::baseDamageTakenMultiplier(int attackerUnitName, int defenderTeam) co
         shield = config::BaseProtectionLateMultiplier;
     }
 
-    // Siege should feel like the correct finisher, but not fully erase the
-    // pacing shield that keeps normal wins near the 10-minute target.
+    // Siege engines and heavy guards pierce part of the early HQ protection.
     if (attackerUnitName == UName::SIEGE) {
         shield += 0.18f;
     }
@@ -219,17 +204,27 @@ float Game::baseDamageTakenMultiplier(int attackerUnitName, int defenderTeam) co
 
 float Game::structureDamageEscalation() const
 {
-    if (gameTimeSeconds <= config::EscalationStartSeconds) {
+    if (gameTimeSeconds <= escalationStartSeconds()) {
         return 1.f;
     }
-    const float overtimeMinutes = (gameTimeSeconds - config::EscalationStartSeconds) / 60.f;
+    const float overtimeMinutes = (gameTimeSeconds - escalationStartSeconds()) / 60.f;
     return std::min(config::EscalationDamageCap,
                     1.f + overtimeMinutes * config::EscalationDamagePerMinute);
 }
 
 bool Game::finalAssaultActive() const
 {
-    return gameTimeSeconds >= config::FinalAssaultStartSeconds;
+    return gameTimeSeconds >= finalAssaultStartSeconds();
+}
+
+float Game::escalationStartSeconds() const
+{
+    return quickMatch ? 180.f : config::EscalationStartSeconds;
+}
+
+float Game::finalAssaultStartSeconds() const
+{
+    return quickMatch ? 300.f : config::FinalAssaultStartSeconds;
 }
 
 float Game::finalAssaultMoveStepMultiplier() const
@@ -298,57 +293,5 @@ int Game::commandForTeam(int team) const
 
 bool Game::hasUnitCapacity(int team) const
 {
-    return team == PLAYER ? myunits.size() < MaxUnit : enemys.size() < MaxUnit;
-}
-
-bool Game::hasSpawnTile(int team) const
-{
-    const DisMoveableUnit* base = team == PLAYER ? Base_red.get() : Base_blue.get();
-    if (base == nullptr) {
-        return false;
-    }
-
-    for (int i = base->x - 1; i < base->x + 3; ++i) {
-        for (int j = base->y - 1; j < base->y + 3; ++j) {
-            if (!isMapCell(i, j)) {
-                continue;
-            }
-            if (tiles[i + horizontalTiles * j].getID() == tile::Empty && !isCellReservedForSpawn(i, j)) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-std::string Game::spawnBlockReason(int team, int name) const
-{
-    const int cost = unitCost(name);
-    if (cost <= 0) {
-        return "Bad unit";
-    }
-    if (!hasUnitCapacity(team)) {
-        return "Unit cap";
-    }
-    if (commandForTeam(team) < cost) {
-        return "Need CMD";
-    }
-    if (!hasSpawnTile(team)) {
-        return "No room";
-    }
-    return "";
-}
-
-bool Game::canSpawnUnit(int team, int name) const
-{
-    return spawnBlockReason(team, name).empty();
-}
-
-bool Game::spendCommand(int team, int name)
-{
-    if (!canSpawnUnit(team, name)) {
-        return false;
-    }
-    commandPool(*this, team) -= unitCost(name);
-    return true;
+    return team == PLAYER ? playerUnits.size() < config::MaxUnits : enemyUnits.size() < config::MaxUnits;
 }

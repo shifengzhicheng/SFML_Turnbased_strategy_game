@@ -10,7 +10,7 @@
 namespace
 {
     const std::array<UnitDefinition, 5> Definitions = {{
-        {UName::INFANTARY, "Infantry", config::InfantryHealth, config::InfantryDamage, config::InfantryRange,
+        {UName::INFANTRY, "Infantry", config::InfantryHealth, config::InfantryDamage, config::InfantryRange,
          config::InfantryCost, realtime::InfantryStepSeconds, realtime::InfantryAttackCooldown,
          realtime::InfantryTrainSeconds, 1, 0, 0, false, art::UnitKind::Infantry},
         {UName::SHOOTER, "Shooter", config::ShooterHealth, config::ShooterDamage, config::ShooterRange,

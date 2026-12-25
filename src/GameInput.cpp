@@ -1,317 +1,280 @@
 #include "Game.h"
-#include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
-#include "SidebarLayout.h"
-
+#include "FieldUI.h"
+#include "TacticalLayout.h"
+#include "GameNames.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <cstdlib>
-#include <limits>
-#include <utility>
 
-using namespace sf;
-using namespace std;
-using namespace game_internal;
-
-void Game::startInput(Vector2i mousePos, Event event) {
-    startBtn.setPosition(470.f, 410.f);
-    startHelpBtn.setPosition(710.f, 410.f);
-    if (event.type == sf::Event::KeyPressed) {
-        if (event.key.code == sf::Keyboard::H) {
-            tutorialVisible = !tutorialVisible;
-            return;
-        }
-        if (event.key.code == sf::Keyboard::Escape && tutorialVisible) {
-            tutorialVisible = false;
-            return;
-        }
-    }
-    if (startHelpBtn.checkMouse(mousePos, event) == RELEASE) {
-        tutorialVisible = !tutorialVisible;
-        startHelpBtn.setState(NORMAL);
-        return;
-    }
-    if (tutorialVisible) {
-        return;
-    }
-
-    if (startBtn.checkMouse(mousePos, event) == RELEASE) {
-        gameSceneState = SCENE_GAME;
-        startBtn.setState(NORMAL);
-        clear();
-    }
-}
-
-void Game::GameInput(Vector2i mousePos, Event event) {
-    if (perkOverlayVisible) {
-        handleRewardInput(mousePos, event);
-        return;
-    }
-    if (event.type == sf::Event::KeyPressed) {
-        if (event.key.code == sf::Keyboard::H) {
-            tutorialVisible = !tutorialVisible;
-            return;
-        }
-        if (event.key.code == sf::Keyboard::Escape && tutorialVisible) {
-            tutorialVisible = false;
-            return;
-        }
-        if (event.key.code == sf::Keyboard::C)
-        {
-            clear();
-            gameSceneState = SCENE_GAME;
-        }
-        if (!tutorialVisible) {
-            const bool shift = sf::Keyboard::isKeyPressed(sf::Keyboard::LShift)
-                || sf::Keyboard::isKeyPressed(sf::Keyboard::RShift);
-            const auto unitHotkey = [this, shift](int unitName) {
-                executeOperation(PLAYER, GameOperation(shift ? gameop::UpgradeUnitMastery : gameop::QueueUnit,
-                                                       playerSelectedLane, unitName));
-            };
-            if (event.key.code == sf::Keyboard::Num1 || event.key.code == sf::Keyboard::Numpad1) {
-                unitHotkey(UName::INFANTARY);
-                return;
-            }
-            if (event.key.code == sf::Keyboard::Num2 || event.key.code == sf::Keyboard::Numpad2) {
-                unitHotkey(UName::SHOOTER);
-                return;
-            }
-            if (event.key.code == sf::Keyboard::Num3 || event.key.code == sf::Keyboard::Numpad3) {
-                unitHotkey(UName::CAVALRY);
-                return;
-            }
-            if (event.key.code == sf::Keyboard::Num4 || event.key.code == sf::Keyboard::Numpad4) {
-                unitHotkey(UName::SIEGE);
-                return;
-            }
-            if (event.key.code == sf::Keyboard::Num5 || event.key.code == sf::Keyboard::Numpad5) {
-                unitHotkey(UName::GUARDIAN);
-                return;
-            }
-        }
-    }
-    if (tutorialVisible) {
-        return;
-    }
-    handleBuildButtons(mousePos, event);
-    if (tutorialVisible) {
-        return;
-    }
-    if (Base_red) {
-        Base_red->checkMouse(mousePos, event);
-    }
-    if (Base_blue) {
-        Base_blue->checkHover(mousePos, event);
-    }
-    for (auto& u : enemys) {
-        u->checkHover(mousePos, event);
-    }
-}
-
-void Game::Input()
+namespace
 {
-    sf::Event event;
-    while (window.pollEvent(event))
+    using Key = sf::Keyboard::Key;
+
+    struct Input
     {
-        if (event.type == Event::Resized) {
-            window.setView(logicalView());
-            continue;
-        }
+        const sf::Event::KeyPressed* key;
+        const sf::Event::MouseButtonReleased* release;
+        const Game& game;
+        sf::Vector2i mouse;
 
-        sf::Vector2i mousePos = logicalMousePosition(sf::Mouse::getPosition(window));
-        if (event.type == Event::MouseButtonPressed || event.type == Event::MouseButtonReleased) {
-            mousePos = logicalMousePosition(sf::Vector2i(event.mouseButton.x, event.mouseButton.y));
-        }
-        else if (event.type == Event::MouseMoved) {
-            mousePos = logicalMousePosition(sf::Vector2i(event.mouseMove.x, event.mouseMove.y));
-        }
-        if (event.type == Event::Closed) {
-            window.close();
-        }
-        switch (gameSceneState) {
-        case SCENE_START:
-            startInput(mousePos, event); break;
-        case SCENE_GAME:
-            GameInput(mousePos, event); break;
-        case SCEN_GAMEOVER:
-            overinput(mousePos, event); break;
-        default:
-            break;
-        }
-    }
-}
+        Input(const Game& game, sf::Vector2i pos, const sf::Event& e)
+            : key(e.getIf<sf::Event::KeyPressed>()), release(e.getIf<sf::Event::MouseButtonReleased>()),
+              game(game), mouse(pos) {}
 
-void Game::overinput(sf::Vector2i mousePos, sf::Event event) {
-    endGame.setPosition(550.f, 372.f);
-    tutorialVisible = false;
-    if (event.type == sf::Event::KeyPressed) {
-        if (event.key.code == sf::Keyboard::C)
+        bool pressed(Key code) const { return key && key->code == code; }
+        bool clicked(ui::Box area) const
         {
-            clear();
-            gameSceneState = SCENE_GAME;
+            return release && release->button == sf::Mouse::Button::Left &&
+                   ui::clicked(area, game.pressedAt, mouse);
         }
-    }
-    if (endGame.checkMouse(mousePos, event) == RELEASE) {
-        clear();
-        gameSceneState = SCENE_GAME;
-        endGame.setState(NORMAL);
-    }
+        bool action(ui::Box area, Key code) const { return pressed(code) || clicked(area); }
+    };
+
+    constexpr std::array numbers{Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5};
+    constexpr std::array laneKeys{Key::A, Key::S, Key::D};
 }
 
-void Game::handleBuildButtons(Vector2i mousePos, Event event)
+void Game::input(sf::Vector2i mouse, const sf::Event& event)
 {
-    if (handleLaneInput(mousePos, event)) {
+    cursor = mouse;
+    if (event.is<sf::Event::FocusLost>()) {
+        pressedAt = {-1, -1};
+        if (battleClockRunning()) gamePaused = true;
         return;
     }
-
-    if (helpBtn.checkMouse(mousePos, event) == RELEASE) {
-        tutorialVisible = !tutorialVisible;
-        helpBtn.setState(NORMAL);
+    if (const auto* down = event.getIf<sf::Event::MouseButtonPressed>()) {
+        if (down->button == sf::Mouse::Button::Left) pressedAt = mouse;
+    }
+    if (event.is<sf::Event::KeyPressed>()) pressedAt = {-1, -1};
+    const Input in(*this, mouse, event);
+    if (in.pressed(Key::L)) {
+        audioEnabled = !audioEnabled;
+        cue = Cue::Order;
         return;
     }
-
-    if (upgradeBtn.checkMouse(mousePos, event) == RELEASE) {
-        executeOperation(PLAYER, GameOperation(gameop::UpgradeTech));
-        upgradeBtn.setState(NORMAL);
+    if (gameSceneState == SCENE_START) startInput(mouse, event);
+    else if (gameSceneState == SCENE_GAME) battleInput(mouse, event);
+    else {
+        if (in.action(ui::deploy, Key::Enter) || in.pressed(Key::C)) startMatch();
+        else if (in.action(ui::manual, Key::Escape)) gameSceneState = SCENE_START;
     }
+    if (event.is<sf::Event::MouseButtonReleased>()) pressedAt = {-1, -1};
+}
 
-    if (economyBtn.checkMouse(mousePos, event) == RELEASE) {
-        executeOperation(PLAYER, GameOperation(gameop::UpgradeEconomy));
-        economyBtn.setState(NORMAL);
+void Game::startInput(sf::Vector2i mouse, const sf::Event& event)
+{
+    const Input in(*this, mouse, event);
+    if (helpVisible) {
+        if (in.action(ui::close, Key::H) || in.pressed(Key::Escape)) helpVisible = false;
         return;
     }
+    if (in.action(ui::mode,Key::G)) turnBased = !turnBased;
+    if (in.clicked(ui::audio)) audioEnabled = !audioEnabled;
+    if (in.action(ui::mode,Key::G) || in.clicked(ui::audio) || in.action(ui::pace,Key::P) ||
+        in.action(ui::opponent,Key::O) || in.action(ui::drill,Key::Tab) || in.action(ui::manual,Key::H))
+        cue=Cue::Order;
+    for (int i = 0; i < reserveTypes; ++i)
+        if (in.action(ui::squad(i), numbers[i])) { reserveType[PLAYER] = i; cue=Cue::Order; }
+    if (in.action(ui::pace, Key::P)) quickMatch = !quickMatch;
+    if (in.action(ui::opponent, Key::O)) easyAI = !easyAI;
+    if (in.action(ui::drill, Key::Tab)) showDrill = !showDrill;
+    if (in.action(ui::manual, Key::H)) helpVisible = true;
+    if (in.action(ui::deploy, Key::Enter)) startMatch();
+}
 
-    if (barracksBtn.checkMouse(mousePos, event) == RELEASE) {
-        executeOperation(PLAYER, GameOperation(gameop::BuildBarracks, playerSelectedLane));
-        barracksBtn.setState(NORMAL);
-        return;
-    }
-
-    if (towerBtn.checkMouse(mousePos, event) == RELEASE) {
-        executeOperation(PLAYER, GameOperation(gameop::BuildTower, playerSelectedLane));
-        towerBtn.setState(NORMAL);
-        return;
-    }
-
-    if (event.type == sf::Event::MouseButtonPressed && event.mouseButton.button == sf::Mouse::Left) {
-        const std::pair<int, int> masteryButtons[] = {
-            {UName::INFANTARY, config::BuildInfantryY},
-            {UName::SHOOTER, config::BuildShooterY},
-            {UName::CAVALRY, config::BuildCavalryY},
-            {UName::SIEGE, config::BuildSiegeY},
-            {UName::GUARDIAN, config::BuildGuardianY},
-        };
-        for (const auto& entry : masteryButtons) {
-            if (sidebar_layout::masteryButtonRect(entry.second).contains(static_cast<float>(mousePos.x), static_cast<float>(mousePos.y))) {
-                executeOperation(PLAYER, GameOperation(gameop::UpgradeUnitMastery, playerSelectedLane, entry.first));
-                inf.setState(NORMAL);
-                sho.setState(NORMAL);
-                cav.setState(NORMAL);
-                siegeBtn.setState(NORMAL);
-                guardianBtn.setState(NORMAL);
+void Game::battleInput(sf::Vector2i mouse, const sf::Event& event)
+{
+    const Input in(*this, mouse, event);
+    if (perkOverlayVisible) {
+        for (int i = 0; i < static_cast<int>(perkChoices.size()); ++i) {
+            if (in.action(ui::reward(i), numbers[i]) || (i == 0 && in.pressed(Key::Enter))) {
+                applyRewardChoice(i);
                 return;
             }
         }
-    }
-
-    if (inf.checkMouse(mousePos, event) == RELEASE) {
-        executeOperation(PLAYER, GameOperation(gameop::QueueUnit, playerSelectedLane, UName::INFANTARY));
-        inf.setState(NORMAL);
-    }
-    if (sho.checkMouse(mousePos, event) == RELEASE) {
-        executeOperation(PLAYER, GameOperation(gameop::QueueUnit, playerSelectedLane, UName::SHOOTER));
-        sho.setState(NORMAL);
-    }
-    if (cav.checkMouse(mousePos, event) == RELEASE) {
-        executeOperation(PLAYER, GameOperation(gameop::QueueUnit, playerSelectedLane, UName::CAVALRY));
-        cav.setState(NORMAL);
-    }
-    if (siegeBtn.checkMouse(mousePos, event) == RELEASE) {
-        executeOperation(PLAYER, GameOperation(gameop::QueueUnit, playerSelectedLane, UName::SIEGE));
-        siegeBtn.setState(NORMAL);
-    }
-    if (guardianBtn.checkMouse(mousePos, event) == RELEASE) {
-        executeOperation(PLAYER, GameOperation(gameop::QueueUnit, playerSelectedLane, UName::GUARDIAN));
-        guardianBtn.setState(NORMAL);
-    }
-}
-
-bool Game::handleLaneInput(Vector2i mousePos, Event event)
-{
-    const bool isLeftPress = event.type == sf::Event::MouseButtonPressed && event.mouseButton.button == sf::Mouse::Left;
-    const bool isLeftRelease = event.type == sf::Event::MouseButtonReleased && event.mouseButton.button == sf::Mouse::Left;
-    if (!isLeftPress && !isLeftRelease) {
-        return false;
-    }
-
-    const sf::Vector2f point(static_cast<float>(mousePos.x), static_cast<float>(mousePos.y));
-    // The visible lane tabs have small gaps, so treat the whole strip as a
-    // three-way segmented control. A click in a gap selects the nearest lane
-    // instead of feeling like the button is broken.
-    const sf::FloatRect strip = sidebar_layout::laneHitStripRect();
-    if (strip.contains(point)) {
-        const float segment = strip.width / static_cast<float>(lane::Count);
-        const int laneIndex = std::clamp(static_cast<int>((point.x - strip.left) / segment), 0, lane::Count - 1);
-        if (isLeftPress || playerSelectedLane != laneIndex) {
-            playerSelectedLane = laneIndex;
-            addFloatingText(sf::Vector2f(config::PanelX + 20.f, 146.f),
-                            std::string("Lane: ") + laneName(laneIndex), sf::Color(218, 255, 134), 12);
-        }
-        return true;
-    }
-    return false;
-}
-
-void Game::handleRewardInput(sf::Vector2i mousePos, sf::Event event)
-{
-    if (!perkOverlayVisible) {
+        if (in.action(ui::reroll, Key::R)) rerollRewardChoices();
         return;
     }
-
-    hoveredRewardChoice = -1;
-    const sf::Vector2f hoverPoint(static_cast<float>(mousePos.x), static_cast<float>(mousePos.y));
-    for (int i = 0; i < static_cast<int>(perkChoices.size()); ++i) {
-        const sf::FloatRect card(235.f + static_cast<float>(i) * 278.f, 295.f, 250.f, 170.f);
-        if (card.contains(hoverPoint)) {
-            hoveredRewardChoice = i;
-            break;
-        }
-    }
-
-    if (event.type == sf::Event::KeyPressed) {
-        if (event.key.code == sf::Keyboard::Num1 || event.key.code == sf::Keyboard::Numpad1 || event.key.code == sf::Keyboard::Enter) {
-            applyRewardChoice(0);
-        }
-        else if (event.key.code == sf::Keyboard::Num2 || event.key.code == sf::Keyboard::Numpad2) {
-            applyRewardChoice(1);
-        }
-        else if (event.key.code == sf::Keyboard::Num3 || event.key.code == sf::Keyboard::Numpad3) {
-            applyRewardChoice(2);
-        }
-        else if (event.key.code == sf::Keyboard::R || event.key.code == sf::Keyboard::Space) {
-            rerollRewardChoices();
+    if (quitConfirmVisible || restartConfirmVisible) {
+        if (in.action(ui::confirm, Key::Y)) {
+            if (quitConfirmVisible) {
+                gameSceneState = SCENE_START;
+                quitConfirmVisible = gamePaused = false;
+            } else startMatch();
+        } else if (in.action(ui::cancel, Key::N) || in.pressed(Key::Escape)) {
+            quitConfirmVisible = restartConfirmVisible = false;
         }
         return;
     }
-
-    if (event.type != sf::Event::MouseButtonReleased || event.mouseButton.button != sf::Mouse::Left) {
+    if (helpVisible) {
+        if (in.action(ui::close, Key::H) || in.pressed(Key::Escape)) helpVisible = false;
         return;
     }
-
-    const sf::Vector2f point(static_cast<float>(mousePos.x), static_cast<float>(mousePos.y));
-    for (int i = 0; i < static_cast<int>(perkChoices.size()); ++i) {
-        const sf::FloatRect card(235.f + static_cast<float>(i) * 278.f, 295.f, 250.f, 170.f);
-        if (card.contains(point)) {
-            applyRewardChoice(i);
+    if (gamePaused) {
+        if (in.action(ui::resume, Key::Escape) || in.pressed(Key::Space)) gamePaused = false;
+        else if (in.action(ui::restart, Key::C)) restartConfirmVisible = true;
+        else if (in.action(ui::leave, Key::M)) quitConfirmVisible = true;
+        return;
+    }
+    if (in.action(ui::pause, Key::Escape) || in.pressed(Key::Space)) { gamePaused = true; return; }
+    if (in.action(ui::help, Key::H)) { helpVisible = true; return; }
+    if (in.pressed(Key::C)) { restartConfirmVisible = true; return; }
+    if (in.action(ui::speed, Key::X)) { speed = 3 - speed; return; }
+    if (turnBased) {
+        namespace board = ui::board;
+        if (in.clicked(board::sound)) { audioEnabled = !audioEnabled; cue = Cue::Order; return; }
+        if (!battle.interactive()) return;
+        if (battle.opening && in.action(board::shuffle,Key::R)) {
+            if (++currentMatchSeed==0) currentMatchSeed=1;
+            ++terrainVersion;
+            battle.start(currentMatchSeed,reserveType[PLAYER],easyAI,quickMatch);
+            cue=Cue::Order;
+            return;
+        }
+        bool ok=false;
+        if ((battle.deploying || battle.managing) && in.clicked(board::assist)) {
+            battle.deploying=battle.managing=false;
+            ok=true;
+        } else if (battle.opening && in.action(board::arrange,Key::D)) {
+            battle.deploying=!battle.deploying;
+            battle.managing=false;
+            ok=true;
+        } else if (in.action(board::end, Key::Enter)) {
+            if (battle.deploying) { battle.deploying=false; cue=Cue::Order; }
+            else if (battle.endTurn(gameTimeSeconds)) cue=Cue::Turn;
+            return;
+        } else if (in.action(board::next, Key::Tab)) {
+            if (battle.managing) battle.focusTown=(battle.focusTown+1)%tactics::TownCount;
+            else battle.next();
+            ok=battle.managing || battle.selected>=0;
+        } else if (battle.deploying) {
+            const int cell=board::cellAt(mouse);
+            if (cell>=0 && in.clicked(board::tile(cell))) ok=battle.deploy(cell);
+        } else if (in.action(board::economy,Key::E) || in.clicked(board::army)) {
+            battle.managing=!in.clicked(board::army) && (!battle.managing || in.clicked(board::economy));
+            if (battle.managing) battle.chooseTown();
+            ok=true;
+        } else if (in.action(board::undo, Key::Z)) {
+            ok=battle.undo();
+            if (ok) battle.managing=false;
+        } else if (!battle.managing && in.action(board::assist, Key::F)) ok=battle.assist(gameTimeSeconds);
+        else {
+            const int cell=board::cellAt(mouse);
+            if (cell>=0 && in.clicked(board::tile(cell))) {
+                if (battle.managing) {
+                    const int i=battle.townAt(cell);
+                    if (i>=0) { battle.focusTown=i; ok=true; }
+                    else if (battle.select(battle.occupant(cell))) { battle.managing=false; ok=true; }
+                } else {
+                    ok=battle.order(cell,gameTimeSeconds);
+                    if (!ok) battle.message="请选择亮格、红框目标或尚未行动的友军。";
+                }
+            }
+            if (battle.managing) {
+                for (int i=0;i<4;++i) if (in.action(board::build(i),numbers[i]))
+                    ok=battle.invest(battle.focusTown,static_cast<tactics::Project>(i));
+            } else for (int i=0; i<5; ++i) if (in.action(board::buy(i),numbers[i])) {
+                ok=battle.recruit(tactics::Roster[i]);
+                if (!ok) battle.message=battle.recruited ? "每回合只能增援一次。" :
+                    battle.living(PLAYER)>=tactics::ArmyLimit ? "部队已满。" :
+                    battle.funds[PLAYER]<tactics::stats(tactics::Roster[i]).cost ? "粮食不足，可建设农庄。" : "没有空位。";
+            }
+        }
+        if (ok) cue=Cue::Order;
+        return;
+    }
+    if (in.action(ui::toggleDrill, Key::Tab)) {
+        tutorialVisible = !tutorialVisible && tutorialStep < 6;
+        return;
+    }
+    if (handleLaneInput(mouse, event)) return;
+    const int line = playerSelectedLane;
+    if (in.action(ui::guard, Key::Q))
+        issueOrder({guardRelay[PLAYER][line] ? gameop::AdvanceLane : gameop::GuardRelay, line});
+    else if (in.action(ui::reserve, Key::R)) issueOrder({gameop::DeployReserve, line});
+    else if (in.action(ui::surge, Key::F)) issueOrder({gameop::TacticalSurge, line});
+    else if (in.action(ui::economy, Key::E)) issueOrder({gameop::UpgradeEconomy});
+    else if (in.action(ui::tech, Key::T)) issueOrder({gameop::UpgradeTech});
+    else if (in.action(ui::barracks, Key::B)) issueOrder({gameop::BuildBarracks, line});
+    else if (in.action(ui::tower, Key::V)) issueOrder({gameop::BuildTower, line});
+    else for (int i = 0; i < static_cast<int>(numbers.size()); ++i) {
+        const bool training = in.clicked(ui::mastery(i)) || (in.pressed(numbers[i]) && in.key->shift);
+        if (training || in.action(ui::recruit(i), numbers[i])) {
+            issueOrder({training ? gameop::UpgradeUnitMastery : gameop::QueueUnit, line, unitDefinitions()[i].unitName});
             return;
         }
     }
+}
 
-    const sf::FloatRect rerollButton(760.f, 216.f, 210.f, 42.f);
-    if (rerollButton.contains(point)) {
-        rerollRewardChoices();
+bool Game::handleLaneInput(sf::Vector2i mouse, const sf::Event& event)
+{
+    int line = -1;
+    bool transfer = false;
+    if (const auto* key = event.getIf<sf::Event::KeyPressed>()) {
+        for (int i = 0; i < lane::Count; ++i) if (key->code == laneKeys[i]) line = i;
+        transfer = key->shift;
+    } else if (const auto* down = event.getIf<sf::Event::MouseButtonPressed>()) {
+        transfer = down->button == sf::Mouse::Button::Right;
+        if (!transfer && down->button != sf::Mouse::Button::Left) return false;
+        line = ui::laneAt(mouse);
+        for (int i = 0; i < lane::Count; ++i) {
+            const auto relay = laneRelays[i].point;
+            const sf::Vector2f center((relay.x + .5f) * config::TileSize,
+                                      config::MapTop + (relay.y + .5f) * config::TileSize);
+            const auto delta = sf::Vector2f(mouse) - center;
+            if (delta.lengthSquared() <= 45.f * 45.f || (std::abs(delta.x) <= 50 && delta.y >= -81 && delta.y < 0))
+                line = i;
+        }
     }
+    if (line < 0) return false;
+    issueOrder({transfer ? gameop::TransferLane : gameop::SelectLane, line});
+    return true;
+}
+
+void Game::issueOrder(const GameOperation& order)
+{
+    if (!battleClockRunning()) return;
+    const int line = playerSelectedLane;
+    const bool ok = executeOperation(PLAYER, order);
+    notice.clear();
+    if (ok) {
+        cue = Cue::Order;
+        if (order.type == gameop::TransferLane) notice = "转线命令已下达，部队将行军至目标中继。";
+        if (order.type == gameop::QueueUnit) notice = "已加入训练队列，出发路线已锁定。";
+        if (order.type == gameop::UpgradeUnitMastery) notice = "精通提升，现役与新兵同步强化。";
+    } else {
+        notice = "指挥点不足，等待下一次补给。";
+        switch (order.type) {
+        case gameop::TransferLane:
+            notice = finalAssaultActive() ? "总攻阶段无法转线。" :
+                order.laneIndex == line ? "请右键选择另一条路线。" :
+                transferCooldown[PLAYER] > 0 ? "转线指令冷却中。" : "当前路线没有可调动的部队。";
+            break;
+        case gameop::DeployReserve:
+            notice = reserveCooldown[PLAYER] > 0 ? "援军尚未集结。" : "总部出口拥堵或兵力已满。";
+            break;
+        case gameop::TacticalSurge:
+            if (surgeCooldown[PLAYER] > 0) notice = "脉冲正在充能。";
+            else if (!laneStrength(PLAYER, line)) notice = "先选择有友军的路线。";
+            break;
+        case gameop::GuardRelay:
+        case gameop::AdvanceLane: notice = "总攻阶段全军直取总部。"; break;
+        case gameop::BuildBarracks:
+        case gameop::BuildTower: {
+            const int type = order.type == gameop::BuildTower ? building::DefenseTower : building::Barracks;
+            if (!canRebuildLane(PLAYER, line)) notice = "本路建筑刚被摧毁，请换路或稍后重建。";
+            else if (totalBuildingCount(PLAYER, type) >= buildingCap(PLAYER, type)) notice = "建筑已达上限，请升级经济或科技。";
+            else if (playerCommand >= buildingDefinition(type).commandCost) notice = "此处没有可用地块。";
+            break;
+        }
+        case gameop::QueueUnit:
+        case gameop::UpgradeUnitMastery:
+            if (!isUnitUnlocked(PLAYER, order.unitName)) notice = "兵种尚未解锁，悬停查看所需条件。";
+            else if (!hasUnitCapacity(PLAYER)) notice = "兵力已满。";
+            break;
+        case gameop::UpgradeTech: if (!upgradeCostForNextLevel(PLAYER)) notice = "科技已满级。"; break;
+        case gameop::UpgradeEconomy: if (!economyUpgradeCost(PLAYER)) notice = "经济已满级。"; break;
+        }
+    }
+    noticeUntil = gameTimeSeconds + (ok ? 1.5f : 2.6f);
 }

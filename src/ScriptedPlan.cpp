@@ -50,6 +50,8 @@ int estimatedOperationCost(const Game& game, int team, const GameOperation& oper
         return game.unitCost(operation.unitName);
     case gameop::UpgradeUnitMastery:
         return game.unitMasteryUpgradeCost(team, operation.unitName);
+    case gameop::TacticalSurge:
+        return strategy::SurgeCost;
     case gameop::SelectLane:
     default:
         return 0;
@@ -121,7 +123,7 @@ int desiredBarracksForPlan(const Game& game, ScriptedPlan plan)
 int laneWithMostEnemyUnits(const Game& game)
 {
     std::array<int, lane::Count> counts{};
-    for (const auto& unit : game.enemys) {
+    for (const auto& unit : game.enemyUnits) {
         if (unit->Health > 0) {
             ++counts[std::clamp(unit->laneIndex, 0, lane::Count - 1)];
         }
@@ -150,20 +152,20 @@ int chooseScriptedLane(const Game& game, ScriptedPlan plan, int orderIndex)
 std::vector<int> unitPriorityForPlan(const Game& game, ScriptedPlan plan)
 {
     const bool underPressure = game.unitsNearPoint(AI, game.Red_baseP, 13) >= 4
-        || game.myunits.size() + 4 < game.enemys.size();
+        || game.playerUnits.size() + 4 < game.enemyUnits.size();
     if (underPressure) {
-        return {UName::GUARDIAN, UName::INFANTARY, UName::CAVALRY, UName::SHOOTER, UName::SIEGE};
+        return {UName::GUARDIAN, UName::INFANTRY, UName::CAVALRY, UName::SHOOTER, UName::SIEGE};
     }
     if (plan == ScriptedPlan::Rush) {
-        return {UName::CAVALRY, UName::SHOOTER, UName::INFANTARY, UName::SIEGE, UName::GUARDIAN};
+        return {UName::CAVALRY, UName::SHOOTER, UName::INFANTRY, UName::SIEGE, UName::GUARDIAN};
     }
     if (plan == ScriptedPlan::Greedy) {
-        return {UName::GUARDIAN, UName::SIEGE, UName::SHOOTER, UName::CAVALRY, UName::INFANTARY};
+        return {UName::GUARDIAN, UName::SIEGE, UName::SHOOTER, UName::CAVALRY, UName::INFANTRY};
     }
     if (game.gameTimeSeconds > 360.f || game.totalBuildingCount(AI, building::DefenseTower) > 0) {
-        return {UName::SIEGE, UName::GUARDIAN, UName::CAVALRY, UName::SHOOTER, UName::INFANTARY};
+        return {UName::SIEGE, UName::GUARDIAN, UName::CAVALRY, UName::SHOOTER, UName::INFANTRY};
     }
-    return {UName::SHOOTER, UName::INFANTARY, UName::CAVALRY, UName::SIEGE, UName::GUARDIAN};
+    return {UName::SHOOTER, UName::INFANTRY, UName::CAVALRY, UName::SIEGE, UName::GUARDIAN};
 }
 
 class ScriptedOperationQueue
@@ -176,6 +178,8 @@ public:
 
     void update(Game& game)
     {
+        if (game.reserveCooldown[PLAYER] <= 0.f)
+            game.executeOperation(PLAYER, {gameop::DeployReserve, chooseScriptedLane(game, plan, 0)});
         if (pending.empty()) {
             refill(game);
         }
@@ -185,7 +189,7 @@ public:
             const GameOperation operation = pending.front();
             pending.pop_front();
             --clicksLeft;
-            recordAttempt(operation);
+            ++attempted;
             const bool ok = game.executeOperation(PLAYER, operation);
             if (ok) {
                 recordSuccess(operation);
@@ -209,25 +213,14 @@ public:
 private:
     ScriptedPlan plan;
     std::deque<GameOperation> pending;
-    std::array<int, gameop::Count> attempts{};
-    std::array<int, gameop::Count> successes{};
     int attempted = 0;
     int succeeded = 0;
     int successfulMacroOps = 0;
     int successfulUnitOps = 0;
 
-    void recordAttempt(const GameOperation& operation)
-    {
-        ++attempted;
-        const int index = std::clamp(operation.type, 0, gameop::Count - 1);
-        ++attempts[index];
-    }
-
     void recordSuccess(const GameOperation& operation)
     {
         ++succeeded;
-        const int index = std::clamp(operation.type, 0, gameop::Count - 1);
-        ++successes[index];
         if (operation.type == gameop::QueueUnit) {
             ++successfulUnitOps;
         }
@@ -251,7 +244,7 @@ private:
     {
         int budget = game.commandForTeam(PLAYER);
         const int pressure = game.unitsNearPoint(AI, game.Red_baseP, 13);
-        const bool armyBehind = game.myunits.size() + 4 < game.enemys.size();
+        const bool armyBehind = game.playerUnits.size() + 4 < game.enemyUnits.size();
         const bool baseHurt = game.Base_red && game.Base_red->Health < config::BaseHealth * 3 / 5;
         const bool needsFirstBarracks = game.totalBuildingCount(PLAYER, building::Barracks) < 1;
 
@@ -383,7 +376,7 @@ private:
                     break;
                 }
             }
-            if (!queuedUnit && reserve > 0 && urgentDefense && game.myunits.size() < 5) {
+            if (!queuedUnit && reserve > 0 && urgentDefense && game.playerUnits.size() < 5) {
                 for (std::size_t attempt = 0; attempt < priorities.size(); ++attempt) {
                     const std::size_t index = (static_cast<std::size_t>(successfulUnitOps + i) + attempt)
                         % priorities.size();
@@ -418,10 +411,10 @@ int runScriptedSimulation(Game& game, ScriptedPlan scriptedPlan, bool simulatePl
                 playerQueue.update(game);
             }
         }
-        game.advanceRealtime(dt);
+        game.advanceRealtime(dt, simulateIgnoreGameOver);
     }
     game.logDebugSummary();
-    if (simulatePlayer) {
+    if (game.debugLogging && simulatePlayer) {
         playerQueue.printSummary();
     }
     return 0;

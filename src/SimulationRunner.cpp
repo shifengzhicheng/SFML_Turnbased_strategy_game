@@ -65,6 +65,12 @@ CliOptions parseCliOptions(int argc, char* argv[])
         else if (arg == "--simulate-dt" && i + 1 < argc && looksLikeNumber(argv[i + 1])) {
             options.simulateDt = std::clamp(std::stof(argv[++i]), 0.02f, 0.25f);
         }
+        else if (arg == "--quick-match") {
+            options.quickMatch = true;
+        }
+        else if (arg == "--easy-ai") {
+            options.easyAI = true;
+        }
         else if (arg == "--train-policies") {
             options.trainPolicies = true;
             if (i + 1 < argc && looksLikeNumber(argv[i + 1])) {
@@ -90,12 +96,14 @@ int runPolicyTrainingCommand(const CliOptions& options)
 int runSimulationCommand(const CliOptions& options)
 {
     Game game;
+    game.turnBased = false;
     game.pathfinding.setExecutionMode(PathfindingService::ExecutionMode::Synchronous);
     game.debugLogging = true;
     game.autoChooseRewards = true;
-    game.window.setVisible(false);
-    game.gameSceneState = SCENE_GAME;
-    game.clear();
+    game.quickMatch = options.quickMatch;
+    game.easyAI = options.easyAI;
+    game.startMatch();
+    game.tutorialVisible = false;
 
     return runScriptedSimulation(game, options.scriptedPlan, options.simulatePlayer,
                                 options.simulateIgnoreGameOver, options.simulateSeconds, options.simulateDt);

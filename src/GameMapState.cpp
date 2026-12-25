@@ -1,18 +1,9 @@
 #include "Game.h"
 #include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <limits>
-#include <utility>
 
-using namespace sf;
-using namespace std;
 using namespace game_internal;
 
 namespace
@@ -23,7 +14,7 @@ namespace
             || (towerTeam == AI && id == tile::Enemy_Tower);
     }
 
-    bool hasLineOfSightImpl(const Game& game, Point from, Point to, int transparentTowerTeam)
+    bool hasLineOfSightImpl(const Game& game, GridCell from, GridCell to, int transparentTowerTeam)
     {
         int currentX = from.x;
         int currentY = from.y;
@@ -89,7 +80,7 @@ bool Game::isCellWalkableForUnit(int x, int y) const
         return false;
     }
     const tile::ID id = tiles[y * horizontalTiles + x].getID();
-    return id == tile::Empty || id == tile::Path || id == tile::Choosen || id == tile::Unit || id == tile::Resource;
+    return id == tile::Empty || id == tile::Path;
 }
 
 bool Game::isCellReservedForSpawn(int x, int y) const
@@ -97,11 +88,11 @@ bool Game::isCellReservedForSpawn(int x, int y) const
     const auto matchesCell = [x, y](const std::unique_ptr<MoveableUnit>& unit) {
         return unit->x == x && unit->y == y;
     };
-    return std::any_of(myunits.begin(), myunits.end(), matchesCell)
-        || std::any_of(enemys.begin(), enemys.end(), matchesCell);
+    return std::any_of(playerUnits.begin(), playerUnits.end(), matchesCell)
+        || std::any_of(enemyUnits.begin(), enemyUnits.end(), matchesCell);
 }
 
-bool Game::canUnitStepInto(const MoveableUnit& unit, Point point) const
+bool Game::canUnitStepInto(const MoveableUnit& unit, GridCell point) const
 {
     (void)unit;
     // Combat units intentionally ignore each other's footprint. This keeps
@@ -109,12 +100,12 @@ bool Game::canUnitStepInto(const MoveableUnit& unit, Point point) const
     return isCellWalkableForUnit(point.x, point.y);
 }
 
-bool Game::hasLineOfSight(Point from, Point to) const
+bool Game::hasLineOfSight(GridCell from, GridCell to) const
 {
     return hasLineOfSightImpl(*this, from, to, -1);
 }
 
-bool Game::hasLineOfSightForTower(Point from, Point to, int towerTeam) const
+bool Game::hasLineOfSightForTower(GridCell from, GridCell to, int towerTeam) const
 {
     // Friendly towers are transparent for defensive fire: stacked fort lines
     // should not make the rear tower useless, while terrain/enemy structures
@@ -133,9 +124,9 @@ bool Game::isBuildableCell(int x, int y) const
     return tiles[y * horizontalTiles + x].getID() == tile::Empty && !isCellReservedForSpawn(x, y) && !workerOnCell;
 }
 
-bool Game::isBuildSiteInInfluence(int team, Point point, int type) const
+bool Game::isBuildSiteInInfluence(int team, GridCell point) const
 {
-    const Point base = team == PLAYER ? Red_baseP : Blue_baseP;
+    const GridCell base = team == PLAYER ? Red_baseP : Blue_baseP;
     const int radiusSquared = config::BuildInfluenceRadius * config::BuildInfluenceRadius;
     if (distanceSquared(point, base) <= radiusSquared) {
         return true;
@@ -160,12 +151,20 @@ void Game::setTileID(int x, int y, tile::ID id)
     }
     // Tiles are the render source and maze is the pathfinding source; update
     // them together to avoid one-frame desyncs.
+    // Structures draw above the grass. Construction should not rebuild the terrain texture.
+    const auto background = [](tile::ID value) {
+        return value == tile::Tree || value == tile::Mount || value == tile::River || value == tile::Path ? value : tile::Empty;
+    };
+    if (background(tiles[index].getID()) != background(id)) ++terrainVersion;
     tiles[index].setID(id);
-    maze[y][x] = isBlockingTile(id) ? 1 : 0;
+    const int blocked=isBlockingTile(id) ? 1 : 0;
+    if (maze[y][x]!=blocked) pathMap.reset();
+    maze[y][x]=blocked;
 }
 
 void Game::syncMazeFromTiles()
 {
+    pathMap.reset();
     // Rebuild pathing from visible map state before input/AI mutates gameplay.
     for (const auto& tile : tiles) {
         const auto p = tile.getIndex();
@@ -173,13 +172,4 @@ void Game::syncMazeFromTiles()
             maze[p.y][p.x] = isBlockingTile(tile.getID()) ? 1 : 0;
         }
     }
-}
-
-int Game::indexAt(sf::Vector2f position)
-{
-    auto positionX = static_cast<int>(position.x);
-    auto positionY = static_cast<int>(position.y);
-    positionX = positionX / SqureSize;
-    positionY = positionY / SqureSize;
-    return (positionY * (horizontalTiles)+positionX);
 }

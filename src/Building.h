@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Config.h"
-#include "Point.h"
+#include "GridCell.h"
 #include "ProductionQueue.h"
 
 namespace building
@@ -19,7 +19,7 @@ struct Building
     int team = 0;
     int type = building::Barracks;
     int laneIndex = lane::Mid;
-    Point point;
+    GridCell point;
     bool complete = false;
     int health = 1;
     int maxHealth = 1;

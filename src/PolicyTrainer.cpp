@@ -57,7 +57,7 @@ std::vector<PolicyChoice> legalPolicyChoices(const Game& game, int team, std::mt
         }
     }
     if (game.gameTimeSeconds > 150.f) {
-        for (int unit : {UName::INFANTARY, UName::SHOOTER, UName::CAVALRY, UName::SIEGE, UName::GUARDIAN}) {
+        for (int unit : {UName::INFANTRY, UName::SHOOTER, UName::CAVALRY, UName::SIEGE, UName::GUARDIAN}) {
             if (game.canUpgradeUnitMastery(team, unit)) {
                 push(policy::Action::Mastery, GameOperation(gameop::UpgradeUnitMastery, laneDist(rng), unit));
             }
@@ -149,22 +149,20 @@ private:
 float sideScore(const Game& game, int team)
 {
     const int enemy = team == PLAYER ? AI : PLAYER;
-    const DisMoveableUnit* ownBase = team == PLAYER ? game.Base_red.get() : game.Base_blue.get();
-    const DisMoveableUnit* enemyBase = team == PLAYER ? game.Base_blue.get() : game.Base_red.get();
-    const auto& ownUnits = team == PLAYER ? game.myunits : game.enemys;
-    const auto& enemyUnits = team == PLAYER ? game.enemys : game.myunits;
+    const Headquarters* ownBase = team == PLAYER ? game.Base_red.get() : game.Base_blue.get();
+    const Headquarters* enemyBase = team == PLAYER ? game.Base_blue.get() : game.Base_red.get();
+    const auto& ownUnits = team == PLAYER ? game.playerUnits : game.enemyUnits;
+    const auto& enemyUnits = team == PLAYER ? game.enemyUnits : game.playerUnits;
     float score = static_cast<float>((ownBase ? ownBase->Health : 0) - (enemyBase ? enemyBase->Health : 0))
         / static_cast<float>(config::BaseHealth);
     score += static_cast<float>(ownUnits.size()) * 0.012f - static_cast<float>(enemyUnits.size()) * 0.012f;
     score += static_cast<float>(game.economyLevelForTeam(team) - game.economyLevelForTeam(enemy)) * 0.05f;
     score += static_cast<float>((team == PLAYER ? game.playerUpgradeLevel : game.aiUpgradeLevel)
         - (enemy == PLAYER ? game.playerUpgradeLevel : game.aiUpgradeLevel)) * 0.045f;
-    if (enemyBase && enemyBase->Health <= 0) {
-        score += 1.25f;
-    }
-    if (ownBase && ownBase->Health <= 0) {
-        score -= 1.25f;
-    }
+    score += (game.heldRelayCount(team) - game.heldRelayCount(enemy)) * .08f;
+    if (game.signalLink.team != strategy::Neutral)
+        score += (game.signalLink.team == team ? .5f : -.5f) * game.signalLink.seconds / strategy::LinkSeconds;
+    if (game.gameOver) return (team == PLAYER) == game.gameWin ? 2.f : -2.f;
     return std::clamp(score, -2.f, 2.f);
 }
 
@@ -174,12 +172,11 @@ void runPolicyTraining(int episodes, float seconds, float dt, unsigned int seed)
     TrainablePolicy aiPolicy(seed + 31);
     std::mt19937 rng(seed);
     Game game;
+    game.turnBased = false;
     game.matchSeedOverride = seed;
     game.pathfinding.setExecutionMode(PathfindingService::ExecutionMode::Synchronous);
-    game.window.setVisible(false);
     game.autoChooseRewards = true;
     game.debugLogging = false;
-    game.gameSceneState = SCENE_GAME;
     game.externalAIControl = true;
 
     int playerWins = 0;
@@ -187,36 +184,33 @@ void runPolicyTraining(int episodes, float seconds, float dt, unsigned int seed)
     float rewardSum = 0.f;
     const int reportEvery = std::max(1, episodes / 8);
     for (int episode = 1; episode <= episodes; ++episode) {
-        game.clear();
-        game.externalAIControl = true;
-        game.autoChooseRewards = true;
+        game.startMatch();
+        game.tutorialVisible = false;
         const float exploration = std::max(0.08f, 0.65f * (1.f - static_cast<float>(episode - 1) / std::max(1, episodes)));
-        float playerTimer = 0.f;
-        float aiTimer = 0.f;
+        float decisionTimer = 0.f;
         const int ticks = static_cast<int>(seconds / dt);
         for (int tick = 0; tick < ticks && !game.gameOver; ++tick) {
-            playerTimer += dt;
-            aiTimer += dt;
-            if (playerTimer >= realtime::AIThinkSeconds) {
-                playerTimer = 0.f;
-                PolicyChoice choice = playerPolicy.choose(game, PLAYER, rng, exploration);
-                playerPolicy.record(choice.action, game.executeOperation(PLAYER, choice.operation));
+            for (int team : {PLAYER, AI}) {
+                if (game.reserveCooldown[team] <= 0.f)
+                    game.executeOperation(team, {gameop::DeployReserve, game.selectedLaneForTeam(team)});
             }
-            if (aiTimer >= realtime::AIThinkSeconds) {
-                aiTimer = 0.f;
-                PolicyChoice choice = aiPolicy.choose(game, AI, rng, exploration);
-                aiPolicy.record(choice.action, game.executeOperation(AI, choice.operation));
+            decisionTimer += dt;
+            if (decisionTimer >= realtime::AIThinkSeconds) {
+                decisionTimer -= realtime::AIThinkSeconds;
+                for (int team : {PLAYER, AI}) {
+                    auto& policy = team == PLAYER ? playerPolicy : aiPolicy;
+                    const auto choice = policy.choose(game, team, rng, exploration);
+                    policy.record(choice.action, game.executeOperation(team, choice.operation));
+                }
             }
             game.advanceRealtime(dt);
         }
 
         const float reward = sideScore(game, PLAYER);
         rewardSum += reward;
-        if (reward > 0.f) {
-            ++playerWins;
-        }
-        else if (reward < 0.f) {
-            ++aiWins;
+        if (game.gameOver) {
+            if (game.gameWin) ++playerWins;
+            else ++aiWins;
         }
         playerPolicy.learn(reward);
         aiPolicy.learn(-reward);
@@ -228,10 +222,10 @@ void runPolicyTraining(int episodes, float seconds, float dt, unsigned int seed)
                 << " aiWin=" << aiWins
                 << " pEco=" << game.playerEconomyLevel
                 << " pTech=" << game.playerUpgradeLevel
-                << " pArmy=" << game.myunits.size()
+                << " pArmy=" << game.playerUnits.size()
                 << " aiEco=" << game.aiEconomyLevel
                 << " aiTech=" << game.aiUpgradeLevel
-                << " aiArmy=" << game.enemys.size()
+                << " aiArmy=" << game.enemyUnits.size()
                 << " pBase=" << (game.Base_red ? game.Base_red->Health : 0)
                 << " aiBase=" << (game.Base_blue ? game.Base_blue->Health : 0)
                 << '\n';
@@ -243,6 +237,7 @@ void runPolicyTraining(int episodes, float seconds, float dt, unsigned int seed)
         << " avgReward=" << (rewardSum / std::max(1, episodes))
         << " playerWins=" << playerWins
         << " aiWins=" << aiWins
+        << " unfinished=" << (episodes - playerWins - aiWins)
         << '\n'
         << "[train player actions] " << playerPolicy.countSummary() << '\n'
         << "[train ai actions] " << aiPolicy.countSummary() << '\n';

@@ -1,278 +1,132 @@
-#include "Game.h"
-#include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
+#include "Frontend.h"
+#include "GameNames.h"
 
-#include <algorithm>
-#include <cmath>
-#include <cstdlib>
-#include <limits>
-#include <utility>
-#include <vector>
-
-using namespace sf;
-using namespace std;
-using namespace game_internal;
-
-void Game::drawTutorialOverlay()
+namespace ui
 {
-    const sf::View defaultView = logicalView();
-    renderTarget().setView(defaultView);
-
-    sf::RectangleShape veil(sf::Vector2f(config::WindowWidth, config::WindowHeight));
-    veil.setFillColor(sf::Color(8, 11, 10, 176));
-    renderTarget().draw(veil);
-
-    sf::RectangleShape shadow(sf::Vector2f(820.f, 620.f));
-    shadow.setPosition(196.f, 56.f);
-    shadow.setFillColor(sf::Color(0, 0, 0, 92));
-    renderTarget().draw(shadow);
-
-    sf::RectangleShape card(sf::Vector2f(820.f, 620.f));
-    card.setPosition(184.f, 44.f);
-    card.setFillColor(sf::Color(39, 49, 43, 245));
-    card.setOutlineColor(sf::Color(224, 170, 76));
-    card.setOutlineThickness(3.f);
-    renderTarget().draw(card);
-
-    sf::RectangleShape inner(sf::Vector2f(792.f, 592.f));
-    inner.setPosition(198.f, 58.f);
-    inner.setFillColor(sf::Color::Transparent);
-    inner.setOutlineColor(sf::Color(255, 241, 184, 34));
-    inner.setOutlineThickness(1.f);
-    renderTarget().draw(inner);
-
-    sf::RectangleShape header(sf::Vector2f(820.f, 68.f));
-    header.setPosition(184.f, 44.f);
-    header.setFillColor(sf::Color(86, 61, 35, 238));
-    renderTarget().draw(header);
-
-    for (int x = 214; x < 958; x += 24) {
-        sf::RectangleShape tick(sf::Vector2f(10.f, 2.f));
-        tick.setPosition(static_cast<float>(x), 101.f);
-        tick.setFillColor(sf::Color(255, 218, 112, 74));
-        renderTarget().draw(tick);
+    void Frontend::dialog(Box area)
+    {
+        canvas.fill(box(0,0,1472,828),{3,16,20,181});
+        canvas.fill(box(area.position.x,area.position.y+10,area.size.x,area.size.y),fade(ink,100),14);
+        canvas.fill(area,ink,14);
+        canvas.border(area,line,1.5f,14);
+        canvas.fill(box(area.position.x+40,area.position.y,52,4),gold);
     }
 
-    sf::Text title("HOW TO PLAY", myfont, 31);
-    title.setFillColor(sf::Color(255, 243, 201));
-    title.setPosition(222.f, 59.f);
-    renderTarget().draw(title);
-
-    sf::Text closeHint("Press H or Esc to close", myfont, 14);
-    closeHint.setFillColor(sf::Color(255, 226, 142));
-    closeHint.setPosition(790.f, 75.f);
-    renderTarget().draw(closeHint);
-
-    const auto drawHelpCard = [this](sf::Vector2f pos, sf::Vector2f size, const std::string& title,
-                                     const std::vector<std::string>& bullets, sf::Color accent) {
-        sf::RectangleShape shadow(size);
-        shadow.setPosition(pos + sf::Vector2f(4.f, 5.f));
-        shadow.setFillColor(sf::Color(0, 0, 0, 66));
-        renderTarget().draw(shadow);
-
-        sf::RectangleShape card(size);
-        card.setPosition(pos);
-        card.setFillColor(sf::Color(29, 40, 36, 238));
-        card.setOutlineColor(sf::Color(accent.r, accent.g, accent.b, 176));
-        card.setOutlineThickness(1.6f);
-        renderTarget().draw(card);
-
-        sf::RectangleShape headerBar(sf::Vector2f(size.x - 12.f, 3.f));
-        headerBar.setPosition(pos + sf::Vector2f(6.f, 8.f));
-        headerBar.setFillColor(sf::Color(accent.r, accent.g, accent.b, 138));
-        renderTarget().draw(headerBar);
-
-        sf::CircleShape badge(13.f, 6);
-        badge.setOrigin(13.f, 13.f);
-        badge.setPosition(pos + sf::Vector2f(24.f, 31.f));
-        badge.setFillColor(accent);
-        badge.setOutlineColor(sf::Color(19, 24, 21));
-        badge.setOutlineThickness(1.2f);
-        renderTarget().draw(badge);
-
-        sf::Text titleText(title, myfont, 17);
-        titleText.setFillColor(sf::Color(255, 239, 190));
-        titleText.setPosition(pos + sf::Vector2f(48.f, 20.f));
-        renderTarget().draw(titleText);
-
-        float lineY = pos.y + 54.f;
-        for (const auto& bullet : bullets) {
-            sf::Text line(bullet, myfont, 11);
-            line.setFillColor(sf::Color(220, 231, 204));
-            line.setPosition(pos.x + 22.f, lineY);
-            renderTarget().draw(line);
-            lineY += 18.f;
-        }
-    };
-
-    drawHelpCard({220.f, 132.f}, {360.f, 146.f}, "Quick Start", {
-        "ECONOMY grows CMD and visible drones.",
-        "Barracks and Towers auto-place near HQ.",
-        "Pick TOP / MID / BOT, then queue units.",
-        "UPGRADE tech to draft 3 rogue tactics."
-    }, sf::Color(255, 210, 91));
-
-    drawHelpCard({608.f, 132.f}, {360.f, 146.f}, "Auto Battle", {
-        "Units follow lane anchors and fight alone.",
-        "Kills refund CMD by enemy unit value.",
-        "Lost structures grant salvage and HQ shield.",
-        "Siege ends games, but needs escorts."
-    }, sf::Color(116, 184, 255));
-
-    drawHelpCard({220.f, 306.f}, {360.f, 146.f}, "Power Spikes", {
-        "Tech tactics change mechanics, not just stats.",
-        "Press R once to refresh bad tactic cards.",
-        "Mastery adds +10% baseline HP and damage.",
-        "Buff icons show on the selected base."
-    }, sf::Color(126, 206, 142));
-
-    drawHelpCard({608.f, 306.f}, {360.f, 146.f}, "Counters", {
-        "Shooter > Infantry, Infantry > Cavalry.",
-        "Cavalry dives Shooter and Siege lines.",
-        "Guardians tank late pushes.",
-        "Towers splash escorts and punish rushes."
-    }, sf::Color(255, 146, 92));
-
-    drawHelpCard({220.f, 480.f}, {360.f, 132.f}, "Unlocks", {
-        "Inf " + std::to_string(unitCost(UName::INFANTARY)) + " | Bow " + std::to_string(unitCost(UName::SHOOTER)) + " | Cav " + std::to_string(unitCost(UName::CAVALRY)) + " CMD.",
-        "Siege needs Lv5, 2 Barracks, Econ 3.",
-        "Guardian needs Lv7, 3 Barracks, Econ 4."
-    }, sf::Color(238, 188, 92));
-
-    drawHelpCard({608.f, 480.f}, {360.f, 132.f}, "Hotkeys", {
-        "1-5: queue units on selected lane.",
-        "Shift+1-5: buy unit Mastery.",
-        "H: guide | C: restart | Esc: close."
-    }, sf::Color(180, 205, 255));
-}
-
-void Game::drawRewardOverlay()
-{
-    const sf::View defaultView = logicalView();
-    renderTarget().setView(defaultView);
-
-    sf::RectangleShape veil(sf::Vector2f(config::WindowWidth, config::WindowHeight));
-    veil.setFillColor(sf::Color(7, 9, 8, 142));
-    renderTarget().draw(veil);
-
-    sf::RectangleShape panelShadow(sf::Vector2f(890.f, 330.f));
-    panelShadow.setPosition(205.f, 194.f);
-    panelShadow.setFillColor(sf::Color(0, 0, 0, 105));
-    renderTarget().draw(panelShadow);
-
-    sf::RectangleShape panel(sf::Vector2f(890.f, 330.f));
-    panel.setPosition(195.f, 184.f);
-    panel.setFillColor(sf::Color(37, 48, 41, 248));
-    panel.setOutlineColor(sf::Color(232, 177, 77));
-    panel.setOutlineThickness(2.4f);
-    renderTarget().draw(panel);
-
-    sf::RectangleShape innerPanel(sf::Vector2f(862.f, 302.f));
-    innerPanel.setPosition(209.f, 198.f);
-    innerPanel.setFillColor(sf::Color::Transparent);
-    innerPanel.setOutlineColor(sf::Color(255, 242, 188, 34));
-    innerPanel.setOutlineThickness(1.f);
-    renderTarget().draw(innerPanel);
-
-    sf::Text title("Choose A Battle Tactic", myfont, 29);
-    title.setFillColor(sf::Color(255, 239, 190));
-    title.setPosition(236.f, 210.f);
-    renderTarget().draw(title);
-
-    sf::Text hint("Each tactic is a huge power spike. Press 1/2/3, click a card, or press R to refresh once.", myfont, 14);
-    hint.setFillColor(sf::Color(222, 230, 204));
-    hint.setPosition(236.f, 250.f);
-    renderTarget().draw(hint);
-
-    sf::RectangleShape reroll(sf::Vector2f(210.f, 42.f));
-    reroll.setPosition(760.f, 202.f);
-    reroll.setFillColor(playerRewardRerolls > 0 ? sf::Color(82, 69, 39, 242) : sf::Color(52, 55, 50, 226));
-    reroll.setOutlineColor(playerRewardRerolls > 0 ? sf::Color(255, 218, 112) : sf::Color(116, 124, 105));
-    reroll.setOutlineThickness(1.8f);
-    renderTarget().draw(reroll);
-
-    sf::RectangleShape rerollShine(sf::Vector2f(188.f, 3.f));
-    rerollShine.setPosition(771.f, 210.f);
-    rerollShine.setFillColor(playerRewardRerolls > 0 ? sf::Color(255, 246, 190, 72) : sf::Color(255, 255, 255, 20));
-    renderTarget().draw(rerollShine);
-
-    const std::string rerollText = playerRewardRerolls > 0
-        ? ("Refresh cards (R) x" + std::to_string(playerRewardRerolls))
-        : "Refresh used";
-    sf::Text rerollLabel(rerollText, myfont, 14);
-    rerollLabel.setFillColor(playerRewardRerolls > 0 ? sf::Color(255, 239, 190) : sf::Color(185, 192, 170));
-    rerollLabel.setPosition(782.f, 214.f);
-    renderTarget().draw(rerollLabel);
-
-    for (int i = 0; i < static_cast<int>(perkChoices.size()); ++i) {
-        const sf::Vector2f pos(235.f + static_cast<float>(i) * 278.f, 295.f);
-        const bool hovered = i == hoveredRewardChoice;
-        const sf::Color cardAccent = i == 0 ? sf::Color(239, 194, 84)
-            : (i == 1 ? sf::Color(116, 184, 255) : sf::Color(255, 142, 91));
-        sf::RectangleShape card(sf::Vector2f(250.f, 170.f));
-        card.setPosition(pos);
-        card.setFillColor(hovered ? sf::Color(65, 58, 39, 248) : sf::Color(47, 58, 51, 246));
-        card.setOutlineColor(hovered ? sf::Color(255, 231, 143) : sf::Color(cardAccent.r, cardAccent.g, cardAccent.b, 150));
-        card.setOutlineThickness(hovered ? 2.5f : 1.6f);
-        renderTarget().draw(card);
-
-        sf::RectangleShape headerBand(sf::Vector2f(246.f, 42.f));
-        headerBand.setPosition(pos + sf::Vector2f(2.f, 2.f));
-        headerBand.setFillColor(hovered
-            ? sf::Color(cardAccent.r, cardAccent.g, cardAccent.b, 82)
-            : sf::Color(35, 48, 43, 190));
-        renderTarget().draw(headerBand);
-
-        sf::RectangleShape topLine(sf::Vector2f(218.f, 3.f));
-        topLine.setPosition(pos + sf::Vector2f(16.f, 10.f));
-        topLine.setFillColor(sf::Color(cardAccent.r, cardAccent.g, cardAccent.b, hovered ? 150 : 68));
-        renderTarget().draw(topLine);
-
-        sf::RectangleShape bottomRail(sf::Vector2f(218.f, 2.f));
-        bottomRail.setPosition(pos + sf::Vector2f(16.f, 154.f));
-        bottomRail.setFillColor(i == 1 ? sf::Color(255, 218, 112, 138) : sf::Color(120, 137, 104, 110));
-        renderTarget().draw(bottomRail);
-
-        sf::CircleShape badge(17.f, 24);
-        badge.setOrigin(17.f, 17.f);
-        badge.setPosition(pos + sf::Vector2f(30.f, 30.f));
-        const sf::Color badgeColor[] = {
-            sf::Color(255, 211, 82),
-            sf::Color(136, 207, 255),
-            sf::Color(255, 146, 92)
+    void Frontend::handbook()
+    {
+        auto& c=canvas;
+        dialog(box(225,96,1022,636));
+        c.text("作战手册",268,147,35,paper,Display);
+        c.text("FIELD MANUAL",444,150,15,gold,Latin);
+        button(close,"关闭   H",false,15);
+        c.stroke({268,190},{1202,190},line);
+        const auto section = [&](int col,int row,const char* title,const char* a,const char* b,const char* d) {
+            const float x=268+col*486, y=230+row*166;
+            c.text("0"+std::to_string(row*2+col+1),x,y,18,gold,Digits);
+            c.text(title,x+40,y,20,paper,Bold);
+            int i=0;
+            for (const char* text : {a,b,d}) c.text(text,x,y+40+27*i++,16,muted,Body,Left,445);
         };
-        badge.setFillColor(badgeColor[i]);
-        badge.setOutlineColor(sf::Color(39, 35, 26));
-        badge.setOutlineThickness(1.4f);
-        renderTarget().draw(badge);
+        if (g.turnBased) {
+            section(0,0,"看地形，排兵布阵","首次行动或花费前，R 换地图，D 自由布阵。",
+                    "选红方士兵，点左侧亮格调整站位，按 D 确认。",
+                    "开战后每人可走一次、攻一次。攻击后本轮待命。");
+            section(1,0,"争夺中继，打通商路","站上中继即可占领，每轮每站 1 分。商队送达得 2 分。",
+                    g.quickMatch ? "双方行动后结算。达到 6 分并领先即胜，平分继续。" :
+                    "双方行动后结算。达到 15 分并领先即胜，平分继续。",
+                    "空站或空镇紧邻敌兵时停产停分。攻破总部直接获胜。");
+            section(0,1,"行军与射界","沿路和桥走半点，平地一点，进林地或高地两点。",
+                    "射手和攻城车登高射程 +1。水域可隔岸射击。",
+                    "山峰挡路也挡射击。林地或原地待命减伤 25%，不叠加。");
+            section(1,1,"发展村镇    E","总部每轮供 2 粮 1 料。停在村镇即可占领并接收建筑。",
+                    "经营页点地图选镇，每轮可建造、改建或派商队一次。",
+                    "沃土建农庄、矿区建工坊产量翻倍。改建替换旧建筑。");
+            section(0,2,"前哨或商队","每轮可用粮征一人，下轮出动。前哨附近优先出兵。",
+                    "已开发的边镇可派商队，需守过两次结算。",
+                    "被围会暂停，失守则损失商队。每方同时限一支。");
+            section(1,2,"下达命令","点亮格走，点红框自动进攻。F 按建议行动，Tab 换人。",
+                    "Z 撤回上次单独移动和占领，花费资源后不能撤回。",
+                    "Enter 交接回合，X 倍速，L 音效，Esc 暂停。");
+            return;
+        }
+        section(0,0,"守住信号，或直取总部","红色是我军，蓝色是敌军。摧毁敌方总部即可获胜。",
+                "传输开放后，连续控制至少两座中继站 60 秒也能获胜。",
+                g.quickMatch ? "闪击从开局即可传输，丢掉多数时进度清零。" : "标准局 04:00 开放传输，丢掉多数时进度清零。");
+        section(1,0,"选线与增援","按 A / S / D，或点击上、中、下路的中继站。",
+                "按 R 免费呼叫所选援军，冷却 60 秒，最多储备一队。",
+                "按 1–5 招募，训练完成后随每 8 秒一波的部队出发。");
+        section(0,1,"驻守与转线","按 Q 切换推进或驻守。驻守会召回已越过中继的部队。",
+                "右键另一路或按 Shift + A / S / D 调动当前路线全军。",
+                "转线冷却 20 秒。进入总攻后，全部部队向总部推进。");
+        section(1,1,"兵种克制与脉冲","步兵克骑兵，骑兵克射手与攻城车，射手克步兵。",
+                "按 F 消耗 45 指挥点，本路友军立即恢复 10% 生命。",
+                "伤害提高 22%，移动和攻击加快，持续 13 秒。");
+        section(0,2,"经济与科技","占领中继获得 18 指挥点，每座每次补给再加 2 点。",
+                "E 升经济，T 升科技并选战术，B 建兵营，V 建箭塔。",
+                "Shift + 1–5 提升精通，每级增加 10% 基础伤害和生命。");
+        section(1,2,"战局控制","空格或 Esc 暂停。暂停后可重开或返回整备界面。",
+                "X 切换倍速，L 开关音效，Tab 切换新手引导。",
+                "悬停总部查看防区。攻入敌方防区，每次补给都会对总部造成伤害。");
+    }
 
-        sf::Text number(std::to_string(i + 1), myfont, 15);
-        number.setFillColor(sf::Color(38, 32, 22));
-        number.setPosition(pos.x + 25.f, pos.y + 19.f);
-        renderTarget().draw(number);
+    void Frontend::rewards()
+    {
+        auto& c = canvas;
+        dialog(box(212,165,1048,480));
+        c.text("选择战术",252,222,36,paper,Display);
+        c.text("科技 "+std::to_string(g.playerUpgradeLevel)+" 级     /     选择一项强化，继续作战",253,261,16,muted);
+        if (g.playerRewardRerolls) button(reroll,"重新抽取   R");
+        else c.text("已使用重抽",reroll.getCenter().x,228,16,muted,Body,Center);
+        for (int i=0; i<3; ++i) {
+            const auto& card = g.perkChoices[i];
+            const Box area = reward(i);
+            const auto [x,y] = area.position;
+            const auto center = area.getCenter().x;
+            surface(area);
+            const Color accent = hot(area)?gold:mint;
+            if (hot(area)) c.border(area,gold,2,6);
+            c.text(std::to_string(i+1),x+23,y+23,18,accent,Latin,Center);
+            c.circle({center,y+81},48,deep,fade(accent,80));
+            if (card.type <= perk::SiegeCraft) {
+                constexpr int units[] = {UName::INFANTRY,UName::GUARDIAN,UName::SHOOTER,UName::CAVALRY,UName::SIEGE};
+                soldier(units[card.type],PLAYER,center,y+80,106);
+            } else {
+                const char* name = card.type == perk::TowerCraft ? "tower_player" :
+                    card.type == perk::Logistics ? "barracks_player" :
+                    card.type == perk::Mining ? "base_player" : "command_crest";
+                sprite(name,center,y+81,80);
+            }
+            c.text(card.title,center,y+162,26,paper,Bold,Center);
+            c.text(card.description,center,y+206,16,paper,Body,Center,282);
+            c.stroke({x+25,y+236},{x+287,y+236},line);
+            const int level = g.perkLevel(PLAYER,card.type);
+            c.text(card.type==perk::WarChest?"即时补给":"等级  "+std::to_string(level)+"   升至   "+std::to_string(level+1),
+                   center,y+265,16,accent,Bold,Center);
+        }
+        c.text("点击卡片或按数字键 1 / 2 / 3",736,616,15,muted,Body,Center);
+    }
 
-        const auto& choice = perkChoices[static_cast<std::size_t>(i)];
-        sf::Text name(choice.title, myfont, 20);
-        name.setFillColor(sf::Color(255, 239, 190));
-        name.setPosition(pos + sf::Vector2f(56.f, 20.f));
-        renderTarget().draw(name);
-
-        sf::Text desc(choice.description, myfont, 14);
-        desc.setFillColor(sf::Color(224, 232, 203));
-        desc.setPosition(pos + sf::Vector2f(22.f, 68.f));
-        desc.setLineSpacing(1.2f);
-        renderTarget().draw(desc);
-
-        const int level = perkLevel(PLAYER, choice.type);
-        const std::string levelText = choice.type == perk::WarChest
-            ? "Instant tempo"
-            : ("Level " + std::to_string(level) + "/" + std::to_string(maxPerkLevel(choice.type)));
-        sf::Text meta(levelText, myfont, 12);
-        meta.setFillColor(sf::Color(255, 218, 112));
-        meta.setPosition(pos + sf::Vector2f(22.f, 138.f));
-        renderTarget().draw(meta);
+    void Frontend::overlay()
+    {
+        auto& c=canvas;
+        if (g.helpVisible) { handbook(); return; }
+        if (g.gameSceneState!=SCENE_GAME) return;
+        if (g.perkOverlayVisible) { rewards(); return; }
+        if (g.restartConfirmVisible || g.quitConfirmVisible) {
+            dialog(box(456,273,560,284));
+            c.text(g.quitConfirmVisible?"返回整备界面？":"重新开始作战？",498,337,35,paper,Display);
+            c.text("本局进度将丢失。",498,400,18,muted);
+            button(cancel,"取消   N");
+            button(confirm,g.quitConfirmVisible?"返回整备   Y":"重新开始   Y",true);
+        } else if (g.gamePaused) {
+            dialog(box(456,273,560,284));
+            c.text("作战暂停",498,337,36,paper,Display);
+            if (g.turnBased) c.text("第 "+std::to_string(g.battle.round)+" 轮",973,337,24,gold,Bold,Right);
+            else c.text(clockText(g.gameTimeSeconds),973,337,32,gold,Digits,Right);
+            c.text(std::string(g.turnBased?"回合制":g.quickMatch?"闪击":"标准")+"模式     /     "+(g.easyAI?"简单":"标准")+"对手     /     "+reserveSquads[g.reserveType[PLAYER]].title,498,401,17,muted);
+            button(resume,"继续   Esc",true);
+            button(restart,"重开   C");
+            button(leave,"整备   M");
+        }
     }
 }

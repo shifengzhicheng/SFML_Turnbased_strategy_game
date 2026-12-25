@@ -9,7 +9,7 @@ UnitMechanics unitMechanicsFor(int unitName, const std::array<int, perk::Count>&
 {
     UnitMechanics mechanics;
     switch (unitName) {
-    case UName::INFANTARY: {
+    case UName::INFANTRY: {
         const int drill = perkLevels[static_cast<std::size_t>(perk::Drill)];
         mechanics.damageTakenMultiplier = drill >= 4 ? 0.82f : (drill >= 1 ? 0.90f : 1.f);
         mechanics.ignoresShooterCounter = drill >= 2;
@@ -27,7 +27,7 @@ UnitMechanics unitMechanicsFor(int unitName, const std::array<int, perk::Count>&
     }
     case UName::CAVALRY: {
         const int charge = perkLevels[static_cast<std::size_t>(perk::Charge)];
-        mechanics.chargeDamageMultiplier = charge >= 5 ? 1.75f
+        mechanics.chargeDamageMultiplier = charge >= 5 ? 1.75f : charge >= 4 ? 1.66f
             : (charge >= 3 ? 1.58f : (charge >= 1 ? 1.42f : config::CavalryBaseChargeDamageMultiplier));
         mechanics.ignoresInfantryCounter = charge >= 2;
         break;
@@ -46,7 +46,7 @@ UnitMechanics unitMechanicsFor(int unitName, const std::array<int, perk::Count>&
         const int siegeCraft = perkLevels[static_cast<std::size_t>(perk::SiegeCraft)];
         mechanics.buildingDamageMultiplier = siegeCraft >= 2 ? 1.20f : 1.f;
         mechanics.additionalAttackTargets = siegeCraft >= 1 ? 2 : 1;
-        mechanics.additionalTargetDamageMultiplier = siegeCraft >= 4 ? 0.50f : (siegeCraft >= 1 ? 0.38f : 0.24f);
+        mechanics.additionalTargetDamageMultiplier = siegeCraft >= 4 ? 0.50f : siegeCraft >= 3 ? 0.44f : (siegeCraft >= 1 ? 0.38f : 0.24f);
         break;
     }
     default:

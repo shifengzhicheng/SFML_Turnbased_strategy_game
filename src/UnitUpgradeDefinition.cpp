@@ -11,7 +11,7 @@
 namespace
 {
     const std::array<UnitMasteryDefinition, TrainableUnitCount> Definitions = {{
-        {UName::INFANTARY, config::MasteryStatBonusPerLevel, 3.4f, 1.140f},
+        {UName::INFANTRY, config::MasteryStatBonusPerLevel, 3.4f, 1.140f},
         {UName::SHOOTER, config::MasteryStatBonusPerLevel, 3.5f, 1.145f},
         {UName::CAVALRY, config::MasteryStatBonusPerLevel, 3.8f, 1.150f},
         {UName::SIEGE, config::MasteryStatBonusPerLevel, 4.0f, 1.155f},

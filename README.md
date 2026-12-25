@@ -1,120 +1,161 @@
-# Command Lines
+# 烽火前线 · Signal Front
 
-一个使用 SFML 2.x 实现的实时 rogue RTS 自走棋游戏。玩家升级单一 CMD 经济、选择兵线并排队生产单位；工蜂、寻路、战斗和基地附近建筑摆放会自动执行。原工程是 Visual Studio/Win32 项目；当前仓库已整理为跨平台 CMake 工程，并通过 `third_party/SFML` submodule 从 SFML 源码编译依赖。
+默认是单人回合制战棋。你指挥红方，布阵、经营村镇、争夺中继站。在整备页点击「作战模式」或按 **G**，也可以玩三线即时战略。两种模式共用士兵动画和战斗音效。
 
-## 获取代码
+![整备界面](docs/menu.png)
 
-```bash
-git clone --recurse-submodules <repo-url>
+## 第一局回合制战棋
+
+在 macOS 上打开构建目录中的 `SignalFront.app` 或 `烽火前线.app`。初次游玩可选先锋队和简单对手。按 **P** 切换标准局与短局，**O** 切换难度。每局已有步兵、骑兵和射手，第四名队员由你选择。
+
+1. 开战后先看桥、山口和两翼的村镇。第一次出兵、移动、建设或结束回合前，可以按 **R** 生成另一张地图。换图会重置布阵。
+2. 按 **D** 自由布阵。先点红方士兵，再点己方左侧四列的空亮格。按 **D** 或 **Enter** 确认，不消耗行动。也可以直接使用默认站位。
+3. 绿点表示士兵可行动。点亮格移动，点红框敌人会自动靠近并攻击。悬停能看路线和预计伤害。每人每回合可移动一次、攻击一次，攻击后结束行动。**F** 执行当前士兵的建议行动，**Tab** 换人。**Z** 撤回最后一次单独移动及这次占领。攻击、花费资源或交接回合会清除撤回记录。
+4. 点「经营」或按 **E**，选择一座我方村镇。第一轮就能在主镇建农庄或工坊。再按 **E** 回到作战界面。每轮经营和增援各有一次机会，都可跳过。
+5. 点「结束回合」或按 **Enter**，敌方依次行动。双方都行动完才结算一次。未移动也未攻击的士兵自动防守，减伤 25%，与林地掩护不叠加。
+
+金圈表示中继站。停在站上即可占领，离开后保留归属，每次结算得 1 分。敌军紧邻空站时暂停得分。中继和商队的积分合计达到 **15 分** 并领先即胜，短局只需 **6 分**。平分时继续争夺，攻破敌方总部直接获胜。
+
+![渡口、村镇与推荐进军路线](docs/tactics.png)
+
+### 看地形选路线
+
+17×11 棋盘有曲河渡口、雪岭关隘、千湖林海三种地貌。地图种子决定地形、道路转折、边路中继和村镇位置，双方地形旋转对称。兵种属性、伤害计算、建设价格和产出规则固定。可在项目根目录运行 `TBS_MAP_SEED=303 ./build/sfml_tbs` 试玩图示战局。
+
+| 地形 | 战术用途 |
+| --- | --- |
+| 道路和桥梁 | 连续沿路行军每格消耗半点移动力。骑兵移动至少 3 格可发动冲锋 |
+| 平地 | 每格消耗 1 点。友军和敌军占据的格子都无法穿行 |
+| 林地 | 进入消耗 2 点，受到的伤害降低 25% |
+| 高地 | 进入消耗 2 点。射手和攻城车射程增加 1 格 |
+| 水域和山峰 | 都不可通行。射手可以隔水射击，山峰阻挡射击 |
+
+### 经营和补给
+
+总部每轮供 2 粮、1 料。粮食可招兵，部队上限 7 人，新兵下轮出动。步兵克骑兵，骑兵克远程，射手克步兵。重卫有护甲，攻城车打总部伤害翻倍，不能近射。
+
+每方开局有一座主镇，四座中立边镇需要派人进驻。占领村镇会接收已有建筑，改建会替换原建筑。敌军紧邻无人驻守的村镇时，产出、前哨出兵和商队进度都会暂停。进驻或解除包围后恢复。
+
+| 经营项目 | 花费 | 效果 |
+| --- | --- | --- |
+| 农庄 | 2 料 | 每轮产 1 粮，沃土产 2 粮 |
+| 工坊 | 2 粮 | 每轮产 1 料，矿区产 2 料 |
+| 前哨 | 3 料 | 限边镇。新兵优先出现在可用前哨旁，周围没有合适空位时回到总部附近 |
+| 商队 | 3 粮、2 料 | 从已建成的边镇发出。守过两次结算得 2 分。每方同时限一支，失守会损失商队 |
+
+图中我方刚从下路矿区派出商队。敌方骑兵已逼近，若步兵离开矿区去抢下路中继，商队就会停运。也可以调来增援替防，让步兵出击。
+
+![第三轮的矿区商队与敌方骑兵](docs/trade.png)
+
+| 回合制操作 | 快捷键 |
+| --- | --- |
+| 换地图、自由布阵 | R、D |
+| 按建议行动、换人、撤回移动 | F、Tab、Z |
+| 经营与作战切换、经营页换镇 | E、Tab |
+| 经营页建农庄、工坊、前哨、派商队 | 1、2、3、4 |
+| 增援页招募步兵、射手、骑兵、重卫、攻城车 | 1、2、3、4、5 |
+| 结束回合、切换动画速度 | Enter、X |
+| 手册、暂停、重开、暂停后返回整备 | H、Esc、C、M |
+| 开关音效，两种模式通用 | L |
+
+## 可选的即时战略模式
+
+整备页按 **G** 切换到即时模式。部队自动寻路交战，工人自动选址施工。下列操作和计时只用于即时模式。
+
+1. 按 **Enter** 开战。按 **A** 选上路，再按 **R** 派出两名步兵。开局已有一座兵营和 72 指挥点。
+2. 按 **E** 提高收入。补给到达后按 **2** 训练射手。新兵会记住下单时选择的路线，训练完成后随下一波出发。
+3. 夺下上路后按 **Q** 驻守。按 **S** 切到中路招兵。想把上路现役部队调到中路，可以先选上路，再右键中路中继站。
+4. 交战时按 **F** 强化所选路线的部队。按 **T** 升科技，从三张战术卡里选一张。看手册、选卡和暂停时，战场时钟停止。
+
+![由地图种子 303 的实际脚本对局生成的战场画面](docs/battle.png)
+
+### 即时模式如何获胜
+
+**攻破总部**。直接攻击或在敌方总部防区内持续施压，都能消耗总部的 1800 点耐久。将鼠标悬停在总部上可以查看防区。每 3.1 秒补给一次，每名进入防区的敌兵造成 24 点基础围攻伤害，每次上限 150 点。加时和临时护盾会影响实际伤害。
+
+**完成传输**。传输开放后，连续控制至少两座中继站 60 秒即可获胜。失去多数时，进度清零。站点无人时保留所属方，争夺中的占领进度取决于范围内双方存活单位的数量差。每夺下一站获得 18 指挥点，之后每座站每次补给额外提供 2 点。
+
+| 节奏 | 开放传输 | 加时开始 | 全军总攻 |
+| --- | --- | --- | --- |
+| 标准 | 04:00 | 07:30 | 14:00 |
+| 闪击 | 开局 | 03:00 | 05:00 |
+
+加时后建筑受到的伤害逐渐提高。总攻时无法驻守或转线，部队加速直取敌方总部。双方仍能通过传输获胜。
+
+### 即时模式操作
+
+| 操作 | 键鼠 |
+| --- | --- |
+| 整备时选援军、切换节奏或难度 | 1 / 2 / 3、P、O |
+| 选上、中、下路 | A / S / D 或左键点击中继站、侧栏路线 |
+| 调动所选路线的现役部队，冷却 20 秒 | Shift + A / S / D 或右键目标路线 |
+| 切换驻守和推进 | Q |
+| 呼叫免费援军，冷却 60 秒，最多储备一队 | R |
+| 战术脉冲，消耗 45 点，冷却 50 秒 | F |
+| 升经济、升科技、建兵营、建箭塔 | E / T / B / V |
+| 招募步兵、射手、骑兵、攻城车、重卫 | 1 / 2 / 3 / 4 / 5 |
+| 升级对应兵种的精通 | Shift + 数字键 |
+| 选战术、重抽一次 | 1 / 2 / 3、R |
+| 切换一倍和二倍速度、查看手册、切换引导 | X、H、Tab |
+| 暂停或恢复、重开、暂停后返回整备 | 空格或 Esc、C、M |
+| 确认或取消、结算后再战或返回整备 | Y / N、Enter / Esc |
+
+步兵克制骑兵，骑兵克制射手和攻城车，射手克制步兵。脉冲立即为本路友军回复 10% 最大生命，接下来 13 秒提高 22% 伤害并加快移动和攻击。鼠标悬停在招募栏可查看解锁条件，在箭塔上可查看射程。
+
+## 从源码构建
+
+使用 C++17、CMake 3.20 或更高版本、SFML 3 的 Graphics / Window / System / Audio 组件和 Cairo。CMake 从系统中查找依赖。macOS 可在项目根目录执行以下命令。
+
+```sh
+brew install cmake ninja sfml cairo
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j 6
+open build/SignalFront.app
 ```
 
-如果已经 clone 过仓库：
+应用包内包含图标和运行资源，在本机使用系统安装的 SFML 和 Cairo 动态库。终端入口为 `./build/sfml_tbs`，可附加 `--quick-match` 和 `--easy-ai` 预选节奏和对手。
 
-```bash
-git submodule update --init --recursive
-```
+Linux 需要 SFML 3、Cairo 开发包和 Noto CJK 字体。使用相同的两条 CMake 命令，运行 `./build/sfml_tbs`。Windows 可通过 vcpkg 安装 `sfml:x64-windows`、`cairo:x64-windows`，配置时指定 vcpkg 的 CMake 工具链，用 `cmake --build build --config Release` 构建。Visual Studio 生成器的运行入口为 `build/Release/sfml_tbs.exe`。依赖安装示例见 [build.yml](.github/workflows/build.yml)。
 
-## 编译
+## 测试和预览
 
-macOS / Linux / Ninja 等单配置生成器：
+以下命令适用于单配置构建。测试、预览和模拟均可在无显示器的环境下运行。多配置构建给 CTest 加上 `-C Release`。
 
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-```
-
-Windows / Visual Studio 等多配置生成器：
-
-```powershell
-cmake -S . -B build
-cmake --build build --config Release
-```
-
-## 运行
-
-macOS / Linux：
-
-```bash
-./build/sfml_tbs
-```
-
-Windows 多配置生成器通常在：
-
-```powershell
-.\build\Release\sfml_tbs.exe
-```
-
-构建时会把 `data/` 复制到可执行文件目录，因此也可以从其他工作目录直接运行对应的可执行文件路径。
-
-## 测试
-
-当前测试覆盖 A*、异步寻路交接、随机地图约束、操作规则、兵种定义和窗口坐标映射：
-
-```bash
+```sh
 ctest --test-dir build --output-on-failure
+./build/sfml_tbs_frontend_preview build/previews
+TBS_MAP_SEED=303 ./build/sfml_tbs --simulate-plan balanced 900 --simulate-dt 0.1
+./build/sfml_tbs --train-policies 2 120 123 --simulate-dt 0.25
+cmake --build build --target sfml_tbs_performance_lab
+./build/sfml_tbs_performance_lab
+cmake --build build --target sfml_tbs_balance_lab
+./build/sfml_tbs_balance_lab --csv
 ```
 
-也可以运行无窗口脚本模拟来检查节奏：
+- `tactics_tests` 对 500 张战棋地图检查可达性、对称性及可复现性，用独立最短路核对移动范围，检查布阵、撤回、战斗、村镇易主、商队、增援与 36 局自动对战。
+- `sfml_tbs_performance_lab` 采样三种地图的绘图和像素转换，模拟 300 局战棋并计时 3000 次即时模式寻路。macOS 同时报告进程常驻内存。详见[性能复测](docs/performance.md)。
+- `--simulate-plan` 针对即时模式，支持 `balanced`、`rush`、`greedy`。命令行模拟采用同步寻路。固定非零地图种子可复用地图和抽卡随机源，交互模式的下单时间和异步寻路会影响结果。
+- `--train-policies` 的三个参数分别为局数、每局秒数上限、随机种子。训练在内存中运行，限时未结束的局单独计数。
+- `frontend_render` 将整备、手册、开局、战斗、暂停、重开、选卡和胜负画面写入 `build/previews/`。战斗画面来自脚本对局，弹窗和两种结算画面由预览工具触发。
+- 只跑中继与技能规则测试时，配置独立目录并加上 `-DTBS_STRATEGY_TEST_ONLY=ON`，无需 SFML 和 Cairo。
 
-```bash
-./build/sfml_tbs --simulate-player 800
-./build/sfml_tbs --simulate-plan balanced 800
-./build/sfml_tbs --simulate-plan rush 800
-./build/sfml_tbs --simulate-plan greedy 800
-./build/sfml_tbs --simulate-plan balanced 900 --simulate-dt 0.25
-./build/sfml_tbs --train-policies 40 420 20260616 --simulate-dt 0.25
-./build/sfml_tbs --simulate-ignore-gameover 900
-```
+## 维护入口
 
-`--simulate-player` 默认使用 `balanced` 操作队列。脚本和 AI 都通过同一个
-`GameOperation` 入口执行“选线、升经济、升科技、造兵营/塔、排兵”等操作，
-便于比较不同策略是否真的容易上手、节奏是否合理。模拟不会 sleep 等真实时间；
-`--simulate-dt` 可以把每 tick 推进到最多 `0.25`，用来快速跑长局且避免跳过移动节奏。
-`--train-policies` 会让两个从随机权重开始的轻量策略模型自对弈，使用胜负/基地血量/军队/经济科技差更新操作偏好。
-正式 AI 已切到同一套 `GameOperation` 策略模型：先评估合法操作，再结合经济/科技节奏、兵线压力和反塔需求执行短操作队列。
-如果需要复现实验地图，可以设置 `TBS_MAP_SEED=123` 后再运行模拟。
+| 位置 | 内容 |
+| --- | --- |
+| `src/TacticalMap.cpp`、`src/TacticalEconomy.cpp` | 地貌、移动力、射线、村镇产出、增援位置和商队结算 |
+| `src/Tactics.cpp`、`src/TacticalLayout.h`、`src/TacticalView.cpp` | 回合规则、走格与攻击预览、对手决策和战棋界面 |
+| `src/SoundPlayer.cpp`、`data/audio/` | Sound 制作的六种音效，按命令、交接回合、武器出手和命中的时间播放 |
+| `src/GameOperations.cpp`、`src/GameStrategy.cpp` | 玩家、AI 和脚本共用的指令、援军、转线、脉冲与占领 |
+| `src/Config.h`、`src/RealtimeConfig.h`、`src/StrategicSystems.h` | 经济、兵种、时序和中继规则 |
+| `src/UnitDefinition.cpp`、`src/UnitStatsResolver.cpp`、`src/PerkMechanics.cpp` | 兵种属性、科技、精通和战术效果 |
+| `src/FieldUI.h`、`src/GameInput.cpp` | 绘制与点击共用的布局、快捷键和弹窗 |
+| `src/Frontend.h`、`src/Field*.cpp`、`src/Game*Render.cpp` | 中文界面、地形缓存、战局和结算 |
+| `src/Effects.cpp`、`src/SoldierAnimation.cpp`、`src/FieldCombat.cpp` | 攻击时序、分部件动作、命中反馈与部队显示间距 |
+| `tests/`、`tools/` | 回归测试、兵种对抗实验和画面预览 |
 
-## 当前玩法
+`data/art/svg/` 保存可编辑的矢量原稿，`data/art/png/` 保存对应的运行资源。兵种原稿中的 `data-part` 标记各活动部件。安装 `rsvg-convert` 后重新配置 CMake，执行 `cmake --build build --target refresh_sprites` 同步更新整张图标和战场动画图集 `unit_parts.png`，再重新构建游戏。
 
-- 资源只有一种：`CMD`。CMD 来自自然增长和击杀赏金，击杀赏金按敌方单位造价比例返还。
-- `ECONOMY` 按钮会提高自然 CMD 增长，并增加基地附近可见工蜂数量；地图水晶只是视觉锚点，不需要点击或占领。
-- `UPGRADE` 提升科技等级，并触发三选一 rogue 战术强化；双方基地状态会显示已选强化。
-- 兵营和防御塔由按钮自动放在基地/兵线附近，玩家只需要选 Top/Mid/Bot 后造兵。
-- 生产建筑被拆会触发补救：返还部分 CMD、临时 HQ 护盾和少量基地修复，降低一波崩盘的挫败感。
-- 兵种移动速度差异明显：骑兵最快适合绕线/切后排，攻城车最慢但射程略远于防御塔，需要前排保护才能稳定拆塔。
-- 7 分 30 秒后进入可见加时，建筑伤害和 HQ 压力逐步提高；14 分钟仍未结束时触发双方对称的 `FINAL`，所有兵线越过外围目标直攻 HQ，避免僵局拖过 15 分钟。
-- AI 使用策略模型做正式决策，会在开局兵营、经济/科技、兵种混编、防守塔和攻城反塔之间按局势打分切换。
-- 开始界面只保留 `START` / `HELP` 两个入口；结算界面只保留 `PLAY AGAIN`，减少无关按钮干扰。
+回合制攻击在命中时扣血，瞄准预览与实际伤害共用同一计算。即时模式的攻击在模拟步内结算。战场按游戏时钟播放蓄力、出手和回收，在命中时显示士兵受击、血条变化和伤害数字。暂停和选卡会冻结动作。可用 `ctest --test-dir build -R combat_animation_tests --output-on-failure` 检查双方五个兵种的时序。
 
-## 项目结构
-
-- `src/`：游戏源码
-- `tests/`：确定性寻路、地图、操作规则、数值定义和响应式坐标回归测试
-- `data/`：运行资源；当前只保留必需字体 `data/ttf/arial.ttf`
-- `tools/`：平衡实验、地图/单位/侧栏预览以及完整前端离屏截图工具
-- `third_party/SFML/`：SFML 2.6.2 submodule，跨平台从源码编译
-- `CMakeLists.txt`：跨平台构建入口
-
-## 开发预览
-
-美术由 SFML 程序化生成，预览目标不会进入默认构建。需要检查实际像素时运行：
-
-```bash
-cmake --build build --target sfml_tbs_art_preview sfml_tbs_map_preview sfml_tbs_sidebar_preview
-cmake --build build --target sfml_tbs_gameplay_preview sfml_tbs_frontend_preview
-./build/sfml_tbs_art_preview build/art_preview.png
-./build/sfml_tbs_map_preview build/map_preview.png
-./build/sfml_tbs_sidebar_preview build/sidebar_preview.png
-./build/sfml_tbs_gameplay_preview build/gameplay_preview.png
-./build/sfml_tbs_frontend_preview build
-```
-
-窗口可以自由缩放；渲染和输入共享固定逻辑画布并使用 letterbox 映射，因此格子比例和按钮命中不会随窗口尺寸变化。
-
-## 说明
-
-原仓库中的 Visual Studio 工程文件、Windows `.exe/.dll/.lib/.pdb/.obj` 产物、重复 Debug/Release 资源目录已清理。当前构建不依赖系统安装的 SFML，也不保留旧 Windows 二进制兜底。
-
-`third_party/SFML` 保持官方 submodule 内容，当前锁定在 SFML `2.6.2`。项目自身只通过 CMake 链接 `sfml-graphics`、`sfml-window`、`sfml-system`，未启用 SFML audio/network。
-
-`.github/workflows/build.yml` 会在 macOS、Linux 和 Windows 上从该 submodule 构建并运行同一套测试；Linux CI 通过 `xvfb` 提供 SFML 图形上下文。
+代码许可见 [LICENSE](LICENSE)。

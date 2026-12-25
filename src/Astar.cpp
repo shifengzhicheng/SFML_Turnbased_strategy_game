@@ -1,212 +1,93 @@
 #include "Astar.h"
 #include "Config.h"
-
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <queue>
 
 namespace
 {
-    constexpr int height = config::MapHeight;
-    constexpr int width = config::MapWidth;
-    constexpr int tileSize = config::TileSize;
-}
-
-struct OpenEntry
-{
-    int nodeIndex = -1;
-    int f = 0;
-    int h = 0;
-};
-
-struct LowerScoreFirst
-{
-    bool operator()(const OpenEntry& lhs, const OpenEntry& rhs) const
+    struct Node
     {
-        if (lhs.f != rhs.f) {
-            return lhs.f > rhs.f;
+        int cost=std::numeric_limits<int>::max(), parent=-1;
+    };
+
+    struct Visit
+    {
+        int index, f, h;
+        bool operator<(const Visit& other) const
+        {
+            return f==other.f ? h>other.h : f>other.f;
         }
-        return lhs.h > rhs.h;
+    };
+
+    int estimate(GridCell p,GridCell goal,bool diagonal)
+    {
+        const int dx=std::abs(p.x-goal.x), dy=std::abs(p.y-goal.y);
+        // Exact distance on an unobstructed grid. Euclidean distance times
+        // ten can overestimate a long diagonal when a diagonal costs 14.
+        const int d=diagonal ? std::min(dx,dy) : 0;
+        return (dx+dy-2*d)*config::PathStraightCost+d*config::PathDiagonalCost;
     }
-};
-
-struct Astar::PathNode
-{
-    Point point;
-    int parent = -1;
-    int g = 0;
-    int h = 0;
-    int f = 0;
-};
-
-Astar::Astar() :
-    maze(makeEmptyMaze())
-{
 }
 
-Astar::Astar(const std::vector<std::vector<int>>& _maze) :
-    maze(_maze)
+Astar::Astar() : maze(makeEmptyMaze()) {}
+Astar::Astar(const Maze& grid) : maze(grid) {}
+
+Astar::Maze Astar::makeEmptyMaze()
 {
+    return Maze(config::MapTilesY,std::vector<int>(config::MapTilesX,0));
 }
 
-std::vector<std::vector<int>> Astar::makeEmptyMaze()
+void Astar::setMaze(const Maze& grid) { maze=grid; }
+const std::vector<GridCell>& Astar::getSearchPath() const { return searchPath; }
+
+std::deque<GridCell> Astar::GetPath(GridCell start, GridCell goal, bool diagonal)
 {
-    return std::vector<std::vector<int>>(height / tileSize, std::vector<int>(width / tileSize, 0));
+    return findPath(maze,start,goal,diagonal,&searchPath);
 }
 
-void Astar::setMaze(const std::vector<std::vector<int>>& _maze)
+std::deque<GridCell> Astar::findPath(const Maze& grid,GridCell start,GridCell goal,
+                                     bool diagonal,std::vector<GridCell>* trace)
 {
-    maze = _maze;
-}
+    if (trace) trace->clear();
+    if (grid.empty() || grid.front().empty()) return {};
+    const int w=static_cast<int>(grid.front().size()), h=static_cast<int>(grid.size());
+    for (const auto& row : grid) if (row.size()!=grid.front().size()) return {};
+    const auto inside=[&](GridCell p) { return p.x>=0 && p.x<w && p.y>=0 && p.y<h; };
+    if (!inside(start) || !inside(goal) || grid[goal.y][goal.x]==1) return {};
 
-const std::vector<Point>& Astar::getSearchPath() const
-{
-    return searchPath;
-}
-
-std::deque<Point> Astar::GetPath(Point startPoint, Point endPoint, bool allowDiagonal)
-{
-    searchPath.clear();
-
-    if (!isInside(startPoint) || !isInside(endPoint) || isBlocked(endPoint)) {
-        return {};
-    }
-
-    std::vector<PathNode> nodes;
-    std::priority_queue<OpenEntry, std::vector<OpenEntry>, LowerScoreFirst> open;
-    std::vector<std::vector<int>> bestIndex(maze.size(), std::vector<int>(maze.front().size(), -1));
-    std::vector<std::vector<bool>> closed(maze.size(), std::vector<bool>(maze.front().size(), false));
-
-    // `nodes` owns the search graph; the priority queue stores only indices so
-    // path reconstruction is stable and no per-node dynamic allocation leaks.
-    PathNode start;
-    start.point = startPoint;
-    start.h = calcH(startPoint, endPoint);
-    start.f = calcF(start.g, start.h);
-    nodes.push_back(start);
-    open.push(OpenEntry{0, start.f, start.h});
-    bestIndex[startPoint.y][startPoint.x] = 0;
+    std::vector<Node> nodes(static_cast<std::size_t>(w)*h);
+    std::priority_queue<Visit> open;
+    const int first=start.y*w+start.x, last=goal.y*w+goal.x;
+    nodes[first].cost=0;
+    const int initial=estimate(start,goal,diagonal);
+    open.push({first,initial,initial});
+    static constexpr int offsets[][2]={{0,-1},{-1,0},{1,0},{0,1},{-1,-1},{1,-1},{-1,1},{1,1}};
 
     while (!open.empty()) {
-        const int currentIndex = open.top().nodeIndex;
+        const auto [i,f,remaining]=open.top();
         open.pop();
-
-        const Point currentPoint = nodes[currentIndex].point;
-        if (closed[currentPoint.y][currentPoint.x]) {
-            continue;
+        const int cost=nodes[i].cost;
+        if (f-remaining!=cost) continue; // An improved route superseded this entry.
+        const GridCell p{i%w,i/w};
+        if (trace) trace->push_back(p);
+        if (i==last) {
+            std::deque<GridCell> path;
+            for (int j=i;j>=0;j=nodes[j].parent) path.push_front({j%w,j/w});
+            return path;
         }
-
-        closed[currentPoint.y][currentPoint.x] = true;
-        searchPath.push_back(currentPoint);
-
-        if (currentPoint.x == endPoint.x && currentPoint.y == endPoint.y) {
-            return reconstructPath(nodes, currentIndex);
-        }
-
-        for (const auto& nextPoint : getSurroundPoints(currentPoint, allowDiagonal)) {
-            if (closed[nextPoint.y][nextPoint.x]) {
-                continue;
-            }
-
-            const int tentativeG = nodes[currentIndex].g + calcG(currentPoint, nextPoint);
-            int& existingIndex = bestIndex[nextPoint.y][nextPoint.x];
-            if (existingIndex == -1) {
-                PathNode node;
-                node.point = nextPoint;
-                node.parent = currentIndex;
-                node.g = tentativeG;
-                node.h = calcH(nextPoint, endPoint);
-                node.f = calcF(node.g, node.h);
-                nodes.push_back(node);
-                existingIndex = static_cast<int>(nodes.size() - 1);
-                open.push(OpenEntry{existingIndex, node.f, node.h});
-            }
-            else if (tentativeG < nodes[existingIndex].g) {
-                nodes[existingIndex].parent = currentIndex;
-                nodes[existingIndex].g = tentativeG;
-                nodes[existingIndex].f = calcF(nodes[existingIndex].g, nodes[existingIndex].h);
-                open.push(OpenEntry{existingIndex, nodes[existingIndex].f, nodes[existingIndex].h});
-            }
+        for (int d=0;d<(diagonal?8:4);++d) {
+            const GridCell q{p.x+offsets[d][0],p.y+offsets[d][1]};
+            if (!inside(q) || grid[q.y][q.x]==1) continue;
+            if (d>=4 && (grid[p.y][q.x]==1 || grid[q.y][p.x]==1)) continue;
+            const int next=q.y*w+q.x;
+            const int total=cost+(d<4 ? config::PathStraightCost : config::PathDiagonalCost);
+            if (total>=nodes[next].cost) continue;
+            nodes[next]={total,i};
+            const int left=estimate(q,goal,diagonal);
+            open.push({next,total+left,left});
         }
     }
-
     return {};
-}
-
-bool Astar::isInside(Point point) const
-{
-    return !maze.empty()
-        && !maze.front().empty()
-        && point.y >= 0
-        && point.y < static_cast<int>(maze.size())
-        && point.x >= 0
-        && point.x < static_cast<int>(maze.front().size());
-}
-
-bool Astar::isBlocked(Point point) const
-{
-    return maze[point.y][point.x] == 1;
-}
-
-bool Astar::isCanReach(Point from, Point target, bool allowDiagonal) const
-{
-    if (!isInside(target) || isBlocked(target) || (target.x == from.x && target.y == from.y)) {
-        return false;
-    }
-
-    const int dx = std::abs(from.x - target.x);
-    const int dy = std::abs(from.y - target.y);
-    if (dx + dy == 1) {
-        return true;
-    }
-
-    if (!allowDiagonal || dx != 1 || dy != 1) {
-        return false;
-    }
-
-    return !isBlocked(Point(target.x, from.y)) && !isBlocked(Point(from.x, target.y));
-}
-
-std::vector<Point> Astar::getSurroundPoints(Point point, bool allowDiagonal) const
-{
-    std::vector<Point> surroundPoints;
-    surroundPoints.reserve(allowDiagonal ? 8 : 4);
-
-    for (int y = point.y - 1; y <= point.y + 1; ++y) {
-        for (int x = point.x - 1; x <= point.x + 1; ++x) {
-            Point target(x, y);
-            if (isCanReach(point, target, allowDiagonal)) {
-                surroundPoints.push_back(target);
-            }
-        }
-    }
-
-    return surroundPoints;
-}
-
-int Astar::calcG(Point from, Point target) const
-{
-    return (std::abs(from.x - target.x) + std::abs(from.y - target.y) == 1)
-        ? config::PathStraightCost
-        : config::PathDiagonalCost;
-}
-
-int Astar::calcH(Point point, Point end) const
-{
-    const auto dx = static_cast<double>(end.x - point.x);
-    const auto dy = static_cast<double>(end.y - point.y);
-    return static_cast<int>(std::sqrt(dx * dx + dy * dy) * config::PathStraightCost);
-}
-
-int Astar::calcF(int g, int h) const
-{
-    return g + h;
-}
-
-std::deque<Point> Astar::reconstructPath(const std::vector<PathNode>& nodes, int endIndex) const
-{
-    std::deque<Point> path;
-    for (int index = endIndex; index != -1; index = nodes[index].parent) {
-        path.push_front(nodes[index].point);
-    }
-    return path;
 }

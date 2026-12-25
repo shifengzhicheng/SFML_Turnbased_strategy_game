@@ -5,6 +5,7 @@
 #include "BuildingDefinition.h"
 #include "Config.h"
 #include "Game.h"
+#include "GameStateAccess.h"
 #include "PolicyModel.h"
 #include "RealtimeConfig.h"
 
@@ -28,12 +29,7 @@ namespace
         GameOperation operation;
     };
 
-    int countUnitsNamed(const std::list<std::unique_ptr<MoveableUnit>>& units, int name)
-    {
-        return static_cast<int>(std::count_if(units.begin(), units.end(), [name](const std::unique_ptr<MoveableUnit>& unit) {
-            return unit->Health > 0 && unit->unitName == name;
-        }));
-    }
+    using game_internal::countUnitsNamed;
 
     int nearestLaneForY(const Game& game, int y)
     {
@@ -53,7 +49,7 @@ namespace
     int laneWithMostPlayerUnits(const Game& game)
     {
         int counts[lane::Count] = {};
-        for (const auto& unit : game.myunits) {
+        for (const auto& unit : game.playerUnits) {
             if (unit->Health > 0) {
                 ++counts[std::clamp(unit->laneIndex, 0, lane::Count - 1)];
             }
@@ -93,10 +89,34 @@ namespace
         if (action == policy::Action::Tower || playerPressure >= 4) {
             return laneWithMostPlayerUnits(game);
         }
-        if (action == policy::Action::Siege || aiPressure > 0 || game.totalBuildingCount(PLAYER, building::DefenseTower) > 0) {
+        const bool race = game.signalLink.team == PLAYER || game.heldRelayCount(AI) == 1;
+        if (!race && (action == policy::Action::Siege || aiPressure > 0 ||
+                      game.totalBuildingCount(PLAYER, building::DefenseTower) > 0)) {
             return laneWithMostPlayerStructures(game);
         }
-        return (static_cast<int>(game.gameTimeSeconds / 34.f) + orderIndex) % lane::Count;
+        // Unowned midfield relays are valuable, but rotate a little rather
+        // than tunnelling the same lane forever. This applies to real AI queue
+        // orders, so its troop deployment reinforces actual map objectives.
+        int bestLane = (static_cast<int>(game.gameTimeSeconds / 36.f) + orderIndex) % lane::Count;
+        int bestScore = -100000;
+        for (int i = 0; i < lane::Count; ++i) {
+            const int tieBreaker = ((i + orderIndex) % lane::Count) * 2;
+            const int ownership = game.laneRelays[static_cast<std::size_t>(i)].state.owner;
+            const int enemyOnLane = game.laneStrength(PLAYER, i);
+            const int friendlyOnLane = game.laneStrength(AI, i);
+            // Reclaim the lightly defended transmitter that can actually break a link.
+            const int intercept = game.signalLink.team == PLAYER && ownership == PLAYER
+                ? 36 - 4 * std::min(6, enemyOnLane) : 0;
+            const int score = intercept + (ownership == AI ? -6 : 8)
+                + std::min(6, enemyOnLane) * 2
+                - std::max(0, friendlyOnLane - enemyOnLane) * 2
+                + tieBreaker;
+            if (score > bestScore) {
+                bestScore = score;
+                bestLane = i;
+            }
+        }
+        return bestLane;
     }
 
     int desiredEconomy(const Game& game)
@@ -110,7 +130,7 @@ namespace
         if (game.gameTimeSeconds > 570.f) desired = 7;
         if (game.gameTimeSeconds > 710.f) desired = 8;
         if (game.gameTimeSeconds > 840.f) desired = 9;
-        if (game.playerEconomyLevel > game.aiEconomyLevel + 1 || game.enemys.size() >= 14) {
+        if (game.playerEconomyLevel > game.aiEconomyLevel + 1 || game.enemyUnits.size() >= 14) {
             ++desired;
         }
         return std::clamp(desired, 0, config::MaxEconomyLevel);
@@ -137,7 +157,7 @@ namespace
         if (game.gameTimeSeconds > 470.f && game.aiUpgradeLevel >= 5) desired = 4;
         if (game.gameTimeSeconds > 680.f && game.aiUpgradeLevel >= 8) desired = 5;
         if (game.gameTimeSeconds > 850.f) desired = 6;
-        if (game.enemys.size() + 4 < game.myunits.size()) {
+        if (game.enemyUnits.size() + 4 < game.playerUnits.size()) {
             ++desired;
         }
         return std::min(desired, game.buildingCap(AI, building::Barracks));
@@ -180,7 +200,7 @@ namespace
             }
         }
         if (allowMacro && game.gameTimeSeconds > 150.f) {
-            for (int unit : {UName::INFANTARY, UName::SHOOTER, UName::CAVALRY, UName::SIEGE, UName::GUARDIAN}) {
+            for (int unit : {UName::INFANTRY, UName::SHOOTER, UName::CAVALRY, UName::SIEGE, UName::GUARDIAN}) {
                 if (game.canUpgradeUnitMastery(AI, unit)) {
                     push(policy::Action::Mastery, GameOperation(gameop::UpgradeUnitMastery, lane::Mid, unit));
                 }
@@ -200,7 +220,7 @@ namespace
         const int barracksTarget = desiredBarracks(game);
         const bool pressure = game.unitsNearPoint(PLAYER, game.Blue_baseP, 13) >= 4
             || (game.Base_blue && game.Base_blue->Health < config::BaseHealth * 2 / 3);
-        const bool openingNeedsUnits = game.enemys.size() < 4 && game.gameTimeSeconds < 115.f && !pressure;
+        const bool openingNeedsUnits = game.enemyUnits.size() < 4 && game.gameTimeSeconds < 115.f && !pressure;
         const bool playerTurtling = game.totalBuildingCount(PLAYER, building::DefenseTower) > 0
             || game.totalBuildingCount(PLAYER, building::Barracks) >= 3;
         const int techCost = game.upgradeCostForNextLevel(AI);
@@ -211,7 +231,7 @@ namespace
             && (game.gameTimeSeconds > 80.f || game.aiEconomyLevel >= 1);
         const bool needsEconomy = economyCost > 0 && game.aiEconomyLevel < economyTarget;
         const bool safeToBank = !pressure
-            && (game.enemys.size() + 10 >= game.myunits.size() || game.enemys.size() >= 24);
+            && (game.enemyUnits.size() + 10 >= game.playerUnits.size() || game.enemyUnits.size() >= 24);
         const bool economyLag = needsEconomy
             && (game.aiEconomyLevel < std::min(4, economyTarget) || game.aiEconomyLevel + 2 < economyTarget);
         const bool techLag = needsTech
@@ -266,12 +286,12 @@ namespace
             break;
         case policy::Action::Shooter:
             score += game.gameTimeSeconds < 220.f ? 0.65f : 0.20f;
-            score += countUnitsNamed(game.myunits, UName::INFANTARY) * 0.02f;
+            score += countUnitsNamed(game.playerUnits, UName::INFANTRY) * 0.02f;
             break;
         case policy::Action::Cavalry:
             score += game.gameTimeSeconds > 180.f ? 0.75f : -0.25f;
-            score += countUnitsNamed(game.myunits, UName::SHOOTER) * 0.04f;
-            score += countUnitsNamed(game.myunits, UName::SIEGE) * 0.08f;
+            score += countUnitsNamed(game.playerUnits, UName::SHOOTER) * 0.04f;
+            score += countUnitsNamed(game.playerUnits, UName::SIEGE) * 0.08f;
             break;
         case policy::Action::Siege:
             score += (playerTurtling || game.gameTimeSeconds > 520.f) ? 1.45f : -0.75f;
@@ -281,7 +301,7 @@ namespace
             break;
         case policy::Action::Mastery: {
             const int unit = candidate.operation.unitName;
-            const int ownCount = countUnitsNamed(game.enemys, unit);
+            const int ownCount = countUnitsNamed(game.enemyUnits, unit);
             score += game.gameTimeSeconds > 260.f ? 0.95f : -0.70f;
             score += static_cast<float>(ownCount) * 0.07f;
             score -= static_cast<float>(game.unitMasteryLevel(AI, unit)) * 0.10f;
@@ -341,17 +361,67 @@ void AIController::reset()
 void AIController::update(Game& game, float dt)
 {
     thinkTimer += dt;
-    if (thinkTimer < realtime::AIThinkSeconds) {
+    const float thinkInterval = game.easyAI ? realtime::AIThinkSeconds * 1.8f : realtime::AIThinkSeconds;
+    if (thinkTimer < thinkInterval) {
         return;
     }
     thinkTimer = 0.f;
+
+    if (game.reserveCooldown[AI] <= 0.f) {
+        const int target = chooseModelLane(game, policy::Action::Wait, decisionStep);
+        game.executeOperation(AI, {gameop::DeployReserve, target});
+    }
+    if (!game.easyAI && !game.finalAssaultActive()) {
+        if (game.signalLink.team == PLAYER && game.transferCooldown[AI] <= 0.f) {
+            const int target = chooseModelLane(game, policy::Action::Wait, decisionStep);
+            for (int i = 0; i < lane::Count; ++i) {
+                if (i == target || game.laneRelays[i].state.owner == AI ||
+                    game.laneStrength(AI, i) < 2 || game.laneStrength(AI, target) >= 2) continue;
+                game.executeOperation(AI, {gameop::SelectLane, i});
+                game.executeOperation(AI, {gameop::TransferLane, target});
+                break;
+            }
+        }
+        for (int laneIndex = 0; laneIndex < lane::Count; ++laneIndex) {
+            const auto& relay = game.laneRelays[laneIndex];
+            const bool guard = relay.state.owner == AI &&
+                (game.signalLink.team == AI || game.unitsNearPoint(PLAYER, relay.point, 7) > 0);
+            if (game.guardRelay[AI][laneIndex] != guard) {
+                game.executeOperation(AI, GameOperation(guard ? gameop::GuardRelay : gameop::AdvanceLane, laneIndex));
+            }
+        }
+    }
+
+    // Situational combat macro. AI pays the exact same 45 CMD and obeys the
+    // same global cooldown as the player. Save the pulse for a relay fight.
+    if (!game.easyAI && game.aiCommand >= strategy::SurgeCost) {
+        int bestPulseLane = -1;
+        int bestPulseScore = 0;
+        for (int laneIndex = 0; laneIndex < lane::Count; ++laneIndex) {
+            if (!game.canTriggerSurge(AI, laneIndex)) {
+                continue;
+            }
+            const GridCell center = game.laneRelays[static_cast<std::size_t>(laneIndex)].point;
+            const int alliedNear = game.unitsNearPoint(AI, center, 8);
+            const int enemiesNear = game.unitsNearPoint(PLAYER, center, 8);
+            const int score = alliedNear * 2 + enemiesNear * 3
+                + (game.laneRelays[static_cast<std::size_t>(laneIndex)].state.owner == PLAYER ? 4 : 0);
+            if (alliedNear >= 2 && enemiesNear > 0 && score > bestPulseScore) {
+                bestPulseScore = score;
+                bestPulseLane = laneIndex;
+            }
+        }
+        if (bestPulseLane >= 0) {
+            game.executeOperation(AI, GameOperation(gameop::TacticalSurge, bestPulseLane));
+        }
+    }
 
     const int overtimeTechTarget = desiredTech(game);
     if (game.gameTimeSeconds >= config::TechOvertimeDiscountStart
         && game.aiUpgradeLevel < overtimeTechTarget) {
         const int techCost = game.upgradeCostForNextLevel(AI);
-        const bool armyCanCoverBanking = game.enemys.size() >= 5
-            && game.enemys.size() + 6 >= game.myunits.size()
+        const bool armyCanCoverBanking = game.enemyUnits.size() >= 5
+            && game.enemyUnits.size() + 6 >= game.playerUnits.size()
             && game.unitsNearPoint(PLAYER, game.Blue_baseP, 13) < 4;
         if (techCost > 0 && game.aiCommand >= techCost) {
             game.executeOperation(AI, GameOperation(gameop::UpgradeTech));
@@ -369,7 +439,7 @@ void AIController::update(Game& game, float dt)
     // The official AI now uses the same operation model that the self-play
     // trainer exercises: score legal actions, execute a short queue, then let
     // auto-pathing/combat resolve the consequences.
-    const int maxActions = std::clamp(1 + game.aiEconomyLevel / 7 + game.aiUpgradeLevel / 10, 1, 2);
+    const int maxActions = game.easyAI ? 1 : std::clamp(1 + game.aiEconomyLevel / 7 + game.aiUpgradeLevel / 10, 1, 2);
     bool macroUsed = false;
     for (int i = 0; i < maxActions; ++i) {
         auto candidates = legalCandidates(game, !macroUsed, decisionStep + i);

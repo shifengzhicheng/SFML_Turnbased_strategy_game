@@ -75,7 +75,7 @@ namespace policy
             return UName::GUARDIAN;
         case Action::Infantry:
         default:
-            return UName::INFANTARY;
+            return UName::INFANTRY;
         }
     }
 
@@ -100,12 +100,12 @@ namespace policy
     FeatureVector extractFeatures(const Game& game, int team)
     {
         const int enemy = team == PLAYER ? AI : PLAYER;
-        const auto& ownUnits = team == PLAYER ? game.myunits : game.enemys;
-        const auto& enemyUnits = team == PLAYER ? game.enemys : game.myunits;
-        const DisMoveableUnit* ownBase = team == PLAYER ? game.Base_red.get() : game.Base_blue.get();
-        const DisMoveableUnit* enemyBase = team == PLAYER ? game.Base_blue.get() : game.Base_red.get();
-        const Point ownBasePoint = team == PLAYER ? game.Red_baseP : game.Blue_baseP;
-        const Point enemyBasePoint = team == PLAYER ? game.Blue_baseP : game.Red_baseP;
+        const auto& ownUnits = team == PLAYER ? game.playerUnits : game.enemyUnits;
+        const auto& enemyUnits = team == PLAYER ? game.enemyUnits : game.playerUnits;
+        const Headquarters* ownBase = team == PLAYER ? game.Base_red.get() : game.Base_blue.get();
+        const Headquarters* enemyBase = team == PLAYER ? game.Base_blue.get() : game.Base_red.get();
+        const GridCell ownBasePoint = team == PLAYER ? game.Red_baseP : game.Blue_baseP;
+        const GridCell enemyBasePoint = team == PLAYER ? game.Blue_baseP : game.Red_baseP;
         const int ownBarracksCap = std::max(1, game.buildingCap(team, building::Barracks));
         const int ownTowerCap = std::max(1, game.buildingCap(team, building::DefenseTower));
 

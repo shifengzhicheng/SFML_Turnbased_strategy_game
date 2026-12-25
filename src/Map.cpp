@@ -16,7 +16,7 @@ namespace
         int y = 0;
     };
 
-    GridPoint toGrid(Point point)
+    GridPoint toGrid(GridCell point)
     {
         return GridPoint{point.x, point.y};
     }

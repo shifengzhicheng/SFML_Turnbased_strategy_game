@@ -1,19 +1,11 @@
 #include "Game.h"
 #include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
-#include "UnitFactory.h"
+#include "UnitDefinition.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <limits>
 #include <utility>
 
-using namespace sf;
-using namespace std;
 using namespace game_internal;
 
 void Game::updateProduction(float dt)
@@ -39,7 +31,7 @@ void Game::updateProduction(float dt)
             continue;
         }
 
-        const Point spawn = findSpawnPointAround(building.point);
+        const GridCell spawn = findSpawnPointAround(building.point);
         if (spawn.x >= 0 && createUnit(building.team, building.production.activeUnit, spawn.x, spawn.y, building.production.activeLane)) {
             building.production.activeUnit = -1;
             building.production.activeLane = lane::Mid;
@@ -59,7 +51,7 @@ void Game::updateEmergencyBaseTraining(float dt)
 
         timer += dt;
         const int level = team == PLAYER ? playerUpgradeLevel : aiUpgradeLevel;
-        int unitName = UName::INFANTARY;
+        int unitName = UName::INFANTRY;
         if (level >= 8) {
             unitName = UName::GUARDIAN;
         }
@@ -78,17 +70,14 @@ void Game::updateEmergencyBaseTraining(float dt)
             return;
         }
 
-        const Point base = team == PLAYER ? Red_baseP : Blue_baseP;
-        const Point spawn = findSpawnPointAround(base);
+        const GridCell base = team == PLAYER ? Red_baseP : Blue_baseP;
+        const GridCell spawn = findSpawnPointAround(base);
         if (spawn.x < 0) {
             return;
         }
 
-        commandPool(*this, team) -= unitCost(unitName);
+        if (!spawnUnit(team, unitName, spawn.x, spawn.y)) return;
         timer = 0.f;
-        // Slow HQ conscription is a comeback valve; barracks remain the only
-        // efficient way to mass units, but a raided side is not permanently dead.
-        createUnit(team, unitName, spawn.x, spawn.y, selectedLaneForTeam(team));
         logEvent(std::string(team == PLAYER ? "player" : "ai") + " emergency trained unit="
             + std::to_string(unitName));
     };
@@ -113,14 +102,14 @@ void Game::cleanupDestroyedBuildings()
             gameTimeSeconds + config::LaneRebuildLockSeconds);
         resetWorkersForBuilding(destroyed.id);
         setTileID(destroyed.point.x, destroyed.point.y, tile::Empty);
-        addFloatingText(sf::Vector2f(destroyed.point.x * SqureSize, destroyed.point.y * SqureSize - 8.f),
-                        std::string(buildingName(destroyed.type)) + " down", sf::Color(255, 218, 112), 12);
+        addFloatingText(sf::Vector2f(destroyed.point.x * config::TileSize, destroyed.point.y * config::TileSize - 8.f),
+                        destroyed.type == building::DefenseTower ? "箭塔被毁" : "兵营被毁", sf::Color(255, 218, 112), 12);
         applyStructureLossRelief(destroyed);
         const int destroyer = destroyed.team == PLAYER ? AI : PLAYER;
         commandPool(*this, destroyer) = std::min(config::MaxCommand, commandPool(*this, destroyer) + 12);
         if (destroyer == PLAYER) {
-            addFloatingText(sf::Vector2f(destroyed.point.x * SqureSize, destroyed.point.y * SqureSize - 24.f),
-                            "Raid +12 CMD", sf::Color(255, 224, 99), 12);
+            addFloatingText(sf::Vector2f(destroyed.point.x * config::TileSize, destroyed.point.y * config::TileSize - 24.f),
+                            "突袭 +12", sf::Color(255, 224, 99), 12);
         }
         logEvent(std::string(destroyed.team == PLAYER ? "player" : "ai") + " "
             + buildingName(destroyed.type) + " destroyed id=" + std::to_string(destroyed.id));
@@ -144,7 +133,7 @@ void Game::applyStructureLossRelief(const Building& destroyed)
     }
     commandPool(*this, team) = std::min(config::MaxCommand, commandPool(*this, team) + salvage);
 
-    DisMoveableUnit* base = team == PLAYER ? Base_red.get() : Base_blue.get();
+    Headquarters* base = team == PLAYER ? Base_red.get() : Base_blue.get();
     int& reliefCharges = team == PLAYER ? playerReliefCharges : aiReliefCharges;
     const int repair = destroyed.type == building::Barracks
         ? config::EmergencyBarracksRepair
@@ -165,12 +154,12 @@ void Game::applyStructureLossRelief(const Building& destroyed)
     }
 
     if (team == PLAYER) {
-        const sf::Vector2f textPos(destroyed.point.x * SqureSize, destroyed.point.y * SqureSize - 26.f);
-        addFloatingText(textPos, "Rebuild +" + std::to_string(salvage) + " CMD",
+        const sf::Vector2f textPos(destroyed.point.x * config::TileSize, destroyed.point.y * config::TileSize - 26.f);
+        addFloatingText(textPos, "重建 +" + std::to_string(salvage),
                         sf::Color(255, 232, 132), 12);
         if (reliefTriggered) {
-            addFloatingText(sf::Vector2f(Red_baseP.x * SqureSize, Red_baseP.y * SqureSize - 36.f),
-                            appliedRepair > 0 ? "HQ Repair +" + std::to_string(appliedRepair) : "HQ Shield",
+            addFloatingText(sf::Vector2f(Red_baseP.x * config::TileSize, Red_baseP.y * config::TileSize - 36.f),
+                            appliedRepair > 0 ? "总部维修 +" + std::to_string(appliedRepair) : "总部护盾",
                             sf::Color(255, 244, 178), 13);
         }
     }
@@ -185,16 +174,15 @@ void Game::applyStructureLossRelief(const Building& destroyed)
 
 bool Game::spawnUnit(int team, int name, int x, int y)
 {
-    if (!canSpawnUnit(team, name) || !canCreateUnitAt(team, name, x, y)) {
-        return false;
-    }
+    if (!isKnownTeam(team) || commandForTeam(team) < unitCost(name)) return false;
+    if (!createUnit(team, name, x, y, selectedLaneForTeam(team))) return false;
     commandPool(*this, team) -= unitCost(name);
-    return createUnit(team, name, x, y, selectedLaneForTeam(team));
+    return true;
 }
 
 bool Game::canCreateUnitAt(int team, int name, int x, int y) const
 {
-    if (unitCost(name) <= 0 || !hasUnitCapacity(team)) {
+    if (!isKnownTeam(team) || unitCost(name) <= 0 || !hasUnitCapacity(team)) {
         return false;
     }
     if (!isCellWalkableForUnit(x, y) || isCellReservedForSpawn(x, y)) {
@@ -209,21 +197,18 @@ bool Game::createUnit(int team, int name, int x, int y, int laneIndex)
         return false;
     }
 
-    std::unique_ptr<MoveableUnit> unit = createMoveableUnit(team, name, x, y, this);
-    if (!unit) {
-        return false;
-    }
+    auto unit = std::make_unique<MoveableUnit>(team, x, y, this, unitDefinition(name));
 
     unit->entityId = nextEntityId++;
     unit->laneIndex = std::clamp(laneIndex, 0, lane::Count - 1);
     unit->deploymentReadyTime = (std::floor(gameTimeSeconds / config::ArmyWaveIntervalSeconds) + 1.f)
         * config::ArmyWaveIntervalSeconds;
-    unit->scaleMaxHealth(unitHealthMultiplier(team, name));
+    unit->refreshMaxHealth();
     if (team == PLAYER) {
-        myunits.push_back(std::move(unit));
+        playerUnits.push_back(std::move(unit));
     }
     else {
-        enemys.push_back(std::move(unit));
+        enemyUnits.push_back(std::move(unit));
     }
     logEvent(std::string(team == PLAYER ? "player" : "ai") + " spawned unit=" + std::to_string(name)
         + " lane=" + laneName(laneIndex) + " at " + std::to_string(x) + "," + std::to_string(y));

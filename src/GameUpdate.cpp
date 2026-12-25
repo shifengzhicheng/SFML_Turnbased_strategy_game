@@ -1,26 +1,44 @@
+#include <iostream>
 #include "Game.h"
 #include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
 #include "AutoCombat.h"
-#include "RealtimeConfig.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
-#include <limits>
-#include <utility>
 
-using namespace sf;
-using namespace std;
 using namespace game_internal;
+
+void Game::advanceBattle(float dt)
+{
+    if (!battleClockRunning()) return;
+    if (!turnBased) { advanceRealtime(dt); return; }
+    // Only the current animation and the opponent's queued actions use time.
+    // No economy, pathfinding, scoring or AI runs while the player thinks.
+    if (battle.interactive() && effects.attacks.empty()) return;
+    const int side = battle.side;
+    const bool wasBusy = battle.busy();
+    gameTimeSeconds += std::clamp(dt,0.f,.08f);
+    battle.update(gameTimeSeconds,effects);
+    effects.expire(gameTimeSeconds);
+    // A press during the opponent's turn must not commit a new order on release.
+    if (side != battle.side || (wasBusy && !battle.busy())) pressedAt = {-1,-1};
+    if (side != battle.side) cue = Cue::Turn;
+    if (battle.winner >= 0) {
+        gameWin = battle.winner == PLAYER;
+        gameOver = true;
+        gameSceneState = SCENE_GAMEOVER;
+        cue = Cue::Turn;
+    }
+}
 
 void Game::updateRealtime(float dt)
 {
+    if (turnBased) return;
     gameTimeSeconds += dt;
-    syncMazeFromTiles();
+    effects.expire(gameTimeSeconds);
     applyPathResults();
     cleanupDestroyedBuildings();
+    updateStrategicSystems(dt);
     updateComebackTimers(dt);
     updateRealtimeEconomy(dt);
     if (!externalAIControl) {
@@ -34,20 +52,30 @@ void Game::updateRealtime(float dt)
     updateBaseDefenses(dt);
     realtime::updateAutoCombat(*this, dt);
     cleanupDestroyedUnits();
-    if ((Base_red && Base_red->Health <= 0) || (Base_blue && Base_blue->Health <= 0)) {
-        gameOver = true;
+    if (!gameOver && Base_red && Base_blue) {
+        if (linkOpensIn() <= 0.f) signalLink.advance(heldRelayCount(PLAYER), heldRelayCount(AI), dt);
+        if (signalLink.team == PLAYER) bestLinkSeconds = std::max(bestLinkSeconds, signalLink.seconds);
+        const bool hqDestroyed = Base_red->Health <= 0 || Base_blue->Health <= 0;
+        if (hqDestroyed || signalLink.complete()) {
+            wonByLink = !hqDestroyed;
+            gameWin = wonByLink ? signalLink.team == PLAYER : Base_red->Health > 0;
+            gameOver = true;
+            gameSceneState = SCENE_GAMEOVER;
+            logEvent(std::string(gameWin ? "player" : "ai") + " won by " + (wonByLink ? "signal link" : "HQ"));
+        }
     }
     cleanupDestroyedBuildings();
     updateDebugSummary(dt);
 }
 
-void Game::advanceRealtime(float elapsedSeconds)
+void Game::advanceRealtime(float elapsedSeconds, bool continueAfterMatch)
 {
+    if (turnBased || (!continueAfterMatch && !battleClockRunning())) return;
     const double fixedStep = static_cast<double>(realtime::SimulationStepSeconds);
     realtimeAccumulator += static_cast<double>(std::clamp(elapsedSeconds, 0.f, realtime::MaxFrameAdvanceSeconds));
 
     int steps = 0;
-    while (realtimeAccumulator + 1e-9 >= fixedStep && steps < realtime::MaxSimulationStepsPerFrame) {
+    while ((!gameOver || continueAfterMatch) && realtimeAccumulator + 1e-9 >= fixedStep && steps < realtime::MaxSimulationStepsPerFrame) {
         updateRealtime(realtime::SimulationStepSeconds);
         realtimeAccumulator -= fixedStep;
         ++steps;
@@ -64,26 +92,14 @@ void Game::updateComebackTimers(float dt)
     aiBaseShieldTimer = std::max(0.f, aiBaseShieldTimer - dt);
 }
 
-void Game::updateTimedRewards()
-{
-    // Rogue choices are intentionally tied to tech upgrades, not timers.
-    // The method stays as a hook for future event-driven rewards.
-}
-
 void Game::updateRealtimeEconomy(float dt)
 {
-    playerIncomeTimer += dt;
-    aiIncomeTimer += dt;
-
-    if (playerIncomeTimer >= realtime::EconomyTickSeconds) {
-        playerIncomeTimer -= realtime::EconomyTickSeconds;
-        addTurnIncome(PLAYER);
-        applyCommandZonePressure(PLAYER);
-    }
-    if (aiIncomeTimer >= realtime::EconomyTickSeconds) {
-        aiIncomeTimer -= realtime::EconomyTickSeconds;
-        addTurnIncome(AI);
-        applyCommandZonePressure(AI);
+    incomeTimer += dt;
+    if (incomeTimer < realtime::EconomyTickSeconds) return;
+    incomeTimer -= realtime::EconomyTickSeconds;
+    for (int team : {PLAYER, AI}) {
+        addTurnIncome(team);
+        applyCommandZonePressure(team);
     }
 }
 
@@ -108,12 +124,12 @@ void Game::logDebugSummary() const
         << " level=" << playerUpgradeLevel
         << " base=" << (Base_red ? Base_red->Health : 0)
         << " shield=" << static_cast<int>(std::ceil(playerBaseShieldTimer))
-        << " army=" << myunits.size()
-        << " mix=" << countUnitsNamed(myunits, UName::INFANTARY) << "/"
-        << countUnitsNamed(myunits, UName::SHOOTER) << "/"
-        << countUnitsNamed(myunits, UName::CAVALRY) << "/"
-        << countUnitsNamed(myunits, UName::SIEGE) << "/"
-        << countUnitsNamed(myunits, UName::GUARDIAN)
+        << " army=" << playerUnits.size()
+        << " mix=" << countUnitsNamed(playerUnits, UName::INFANTRY) << "/"
+        << countUnitsNamed(playerUnits, UName::SHOOTER) << "/"
+        << countUnitsNamed(playerUnits, UName::CAVALRY) << "/"
+        << countUnitsNamed(playerUnits, UName::SIEGE) << "/"
+        << countUnitsNamed(playerUnits, UName::GUARDIAN)
         << " push=" << unitsNearPoint(PLAYER, Blue_baseP, 13)
         << " | ai cmd=" << aiCommand
         << " eco=" << aiEconomyLevel
@@ -122,12 +138,12 @@ void Game::logDebugSummary() const
         << " level=" << aiUpgradeLevel
         << " base=" << (Base_blue ? Base_blue->Health : 0)
         << " shield=" << static_cast<int>(std::ceil(aiBaseShieldTimer))
-        << " army=" << enemys.size()
-        << " mix=" << countUnitsNamed(enemys, UName::INFANTARY) << "/"
-        << countUnitsNamed(enemys, UName::SHOOTER) << "/"
-        << countUnitsNamed(enemys, UName::CAVALRY) << "/"
-        << countUnitsNamed(enemys, UName::SIEGE) << "/"
-        << countUnitsNamed(enemys, UName::GUARDIAN)
+        << " army=" << enemyUnits.size()
+        << " mix=" << countUnitsNamed(enemyUnits, UName::INFANTRY) << "/"
+        << countUnitsNamed(enemyUnits, UName::SHOOTER) << "/"
+        << countUnitsNamed(enemyUnits, UName::CAVALRY) << "/"
+        << countUnitsNamed(enemyUnits, UName::SIEGE) << "/"
+        << countUnitsNamed(enemyUnits, UName::GUARDIAN)
         << " push=" << unitsNearPoint(AI, Red_baseP, 13)
         << '\n';
 }
@@ -144,27 +160,10 @@ void Game::updateDebugSummary(float dt)
     }
 }
 
-void Game::logicBeforeDraw()
+bool Game::battleClockRunning() const
 {
-    if (!perkOverlayVisible) {
-        advanceRealtime(realtimeFrameClock.restart().asSeconds());
-    }
-    else {
-        realtimeFrameClock.restart();
-    }
-
-    if (Base_blue) {
-        Base_blue->updatemystate();
-    }
-    if (Base_red) {
-        Base_red->updatemystate();
-    }
-    for (auto& unit : myunits) {
-        unit->updatemystate();
-    }
-    for (auto& unit : enemys) {
-        unit->updatemystate();
-    }
+    return gameSceneState == SCENE_GAME && !gameOver && !perkOverlayVisible && !helpVisible
+        && !gamePaused && !restartConfirmVisible && !quitConfirmVisible;
 }
 
 void Game::cleanupDestroyedUnits()
@@ -177,36 +176,14 @@ void Game::cleanupDestroyedUnits()
                 continue;
             }
 
-            awardKillBounty(bountyReceiver, unit.unitName, Point(unit.x, unit.y));
-            if (MosOnUnit == &unit) {
-                MosOnUnit = nullptr;
-            }
+            const float delay = effects.fall(gameTimeSeconds, unit);
+            awardKillBounty(bountyReceiver, unit.unitName, GridCell(unit.x, unit.y), delay);
             it = units.erase(it);
         }
     };
 
     // Unit death is simulation state, not rendering state. Keeping cleanup here
     // makes CLI simulations, AI training, and the visible game follow one path.
-    removeDead(myunits, AI);
-    removeDead(enemys, PLAYER);
-}
-
-void Game::run()
-{
-
-    while (window.isOpen())
-    {
-
-        window.clear();
-        Input();
-
-        if (gameSceneState == SCENE_GAME)
-            logicBeforeDraw();
-
-        Draw();
-
-        window.display();
-
-
-    }
+    removeDead(playerUnits, AI);
+    removeDead(enemyUnits, PLAYER);
 }

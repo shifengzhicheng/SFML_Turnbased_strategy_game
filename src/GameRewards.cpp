@@ -1,19 +1,9 @@
 #include "Game.h"
 #include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdlib>
-#include <limits>
-#include <utility>
 #include <vector>
 
-using namespace sf;
-using namespace std;
 using namespace game_internal;
 
 int Game::perkLevel(int team, int type) const
@@ -61,7 +51,7 @@ void Game::buildRewardChoices()
         auto& choice = perkChoices[i];
         choice.type = selected;
         choice.title = perkTitle(selected);
-        choice.description = perkDescription(selected);
+        choice.description = perkDescription(selected, perkLevel(PLAYER, selected), playerUpgradeLevel);
     }
 
     rewardChoicesGenerated = true;
@@ -74,14 +64,12 @@ void Game::rerollRewardChoices()
         return;
     }
     if (playerRewardRerolls <= 0) {
-        addFloatingText(sf::Vector2f(236.f, 486.f), "No reroll left", sf::Color(255, 184, 116), 12);
         return;
     }
 
     --playerRewardRerolls;
     buildRewardChoices();
     // A reroll excludes the previous cards when the remaining pool permits it.
-    addFloatingText(sf::Vector2f(236.f, 486.f), "Tactics refreshed", sf::Color(218, 255, 134), 12);
 }
 
 void Game::applyPerk(int team, int type)
@@ -96,10 +84,10 @@ void Game::applyPerk(int team, int type)
         const int bonus = config::WarChestBaseBonus
             + (team == PLAYER ? playerUpgradeLevel : aiUpgradeLevel) * config::WarChestTechBonus;
         commandPool(*this, team) = std::min(config::MaxCommand, commandPool(*this, team) + bonus);
-        Unit* base = team == PLAYER ? static_cast<Unit*>(Base_red.get()) : static_cast<Unit*>(Base_blue.get());
+        const auto* base = team == PLAYER ? Base_red.get() : Base_blue.get();
         if (base != nullptr) {
-            addFloatingText(sf::Vector2f(base->x * SqureSize + SqureSize, base->y * SqureSize - 30.f),
-                            "War Chest +" + std::to_string(bonus), team == PLAYER ? sf::Color(255, 226, 112) : sf::Color(145, 196, 255), 13);
+            addFloatingText(sf::Vector2f(base->x * config::TileSize + config::TileSize, base->y * config::TileSize - 30.f),
+                            "战备金 +" + std::to_string(bonus), team == PLAYER ? sf::Color(255, 226, 112) : sf::Color(145, 196, 255), 13);
         }
         return;
     }
@@ -111,10 +99,10 @@ void Game::applyPerk(int team, int type)
     }
     ++level;
 
-    Unit* base = team == PLAYER ? static_cast<Unit*>(Base_red.get()) : static_cast<Unit*>(Base_blue.get());
+    const auto* base = team == PLAYER ? Base_red.get() : Base_blue.get();
     if (base != nullptr) {
-        addFloatingText(sf::Vector2f(base->x * SqureSize + SqureSize, base->y * SqureSize - 30.f),
-                        std::string(perkTitle(type)) + " Lv" + std::to_string(level),
+        addFloatingText(sf::Vector2f(base->x * config::TileSize + config::TileSize, base->y * config::TileSize - 30.f),
+                        std::string(perkTitle(type)) + " 等级 " + std::to_string(level),
                         team == PLAYER ? sf::Color(255, 226, 112) : sf::Color(145, 196, 255), 13);
     }
 }
@@ -142,8 +130,6 @@ void Game::maybeGrantReward(int team, const std::string& reason)
         }
         else {
             perkOverlayVisible = true;
-            addFloatingText(sf::Vector2f(config::PanelX + 16.f, 42.f),
-                            "Tactic ready", sf::Color(255, 226, 112), 13);
         }
         logEvent("player reward: " + reason);
         return;
@@ -162,7 +148,7 @@ void Game::maybeGrantReward(int team, const std::string& reason)
     else if (completedBuildingCount(AI, building::Barracks) >= 2 && perkLevel(AI, perk::Logistics) < maxPerkLevel(perk::Logistics)) {
         choice = perk::Logistics;
     }
-    else if (countUnitsNamed(myunits, UName::SHOOTER) > countUnitsNamed(myunits, UName::INFANTARY)
+    else if (countUnitsNamed(playerUnits, UName::SHOOTER) > countUnitsNamed(playerUnits, UName::INFANTRY)
         && perkLevel(AI, perk::Charge) < maxPerkLevel(perk::Charge)) {
         choice = perk::Charge;
     }

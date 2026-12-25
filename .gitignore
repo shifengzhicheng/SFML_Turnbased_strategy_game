@@ -29,3 +29,6 @@ compile_commands.json
 *.tlog
 *.idb
 *.recipe
+
+# Local rollback snapshots, never committed
+/.recovery/

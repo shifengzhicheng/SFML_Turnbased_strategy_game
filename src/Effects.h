@@ -1,57 +1,57 @@
 #pragma once
-
-#include <SFML/Graphics.hpp>
+#include <SFML/Graphics/Color.hpp>
+#include <SFML/System/Vector2.hpp>
 #include <string>
 #include <vector>
 
-enum class AttackEffectStyle
-{
-    Beam,
-    Slash,
-    Arrow,
-    Charge,
-    Shell,
-    Heavy
-};
+class MoveableUnit;
+class Unit;
 
+enum class AttackEffectStyle { Beam, Slash, Arrow, Charge, Shell, Heavy };
+
+// Timings are relative to startTime, in simulation seconds. IDs survive a
+// kill on the same step. Zero denotes a fixed point (tower or headquarters).
 struct AttackEffect
 {
-    sf::Vector2f start;
-    sf::Vector2f end;
-    sf::Color color = sf::Color::White;
-    AttackEffectStyle style = AttackEffectStyle::Beam;
-    sf::Clock lifetime;
-    float durationSeconds = 0.35f;
+    sf::Vector2f start, end;
+    sf::Color color;
+    AttackEffectStyle style;
+    float startTime, release, impact, duration;
+    int sourceId, targetId, damage;
+    bool secondary, charged;
+    float hitTime() const { return startTime + impact; }
+};
+
+struct Casualty
+{
+    static constexpr float fadeSeconds = .36f;
+    int id, name, team, health, maxHealth;
+    sf::Vector2f position;
+    float hitTime;
 };
 
 struct FloatingText
 {
-    sf::Text text;
-    sf::Vector2f startPosition;
-    sf::Vector2f velocity;
-    sf::Clock lifetime;
-    float durationSeconds = 0.8f;
+    sf::Vector2f position;
+    std::string text;
+    sf::Color color;
+    unsigned size;
+    float startTime;
 };
 
-class Effects
+struct Effects
 {
-public:
-    void clear();
-    void addAttack(sf::Vector2f start, sf::Vector2f end, sf::Color color,
-                   AttackEffectStyle style = AttackEffectStyle::Beam);
-    void addFloatingText(const sf::Font& font, sf::Vector2f position, const std::string& value,
-                         sf::Color color, unsigned int size);
-    void startShake(float durationSeconds, float intensity);
-    sf::Vector2f shakeOffset() const;
-    void draw(sf::RenderTarget& target);
-
-private:
     std::vector<AttackEffect> attacks;
-    std::vector<FloatingText> floatingTexts;
-    sf::Clock shakeClock;
-    float shakeDurationSeconds = 0.f;
-    float shakeIntensity = 0.f;
-
-    void drawAttacks(sf::RenderTarget& target);
-    void drawFloatingTexts(sf::RenderTarget& target);
+    std::vector<FloatingText> labels;
+    std::vector<Casualty> casualties;
+    // Record a resolved hit and return the delay until its visual contact.
+    float strike(float time, const MoveableUnit& source, sf::Vector2f end, sf::Color color,
+                 int damage, int targetId = 0, bool secondary = false, bool charged = false);
+    float strikeAt(float time, int kind, int sourceId, sf::Vector2f start, sf::Vector2f end,
+                   sf::Color color, int damage, int targetId, bool secondary, bool charged);
+    float beam(float time, sf::Vector2f start, const Unit& target, sf::Color color,
+               int damage, bool secondary = false);
+    float fall(float time, const MoveableUnit& casualty);
+    sf::Vector2f shake(float time) const;
+    void expire(float time);
 };

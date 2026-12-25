@@ -218,7 +218,7 @@ namespace
                           << " for " << plan.name << " at " << x << "," << y << '\n';
                 return false;
             }
-            MoveableUnit* unit = team == PLAYER ? game.myunits.back().get() : game.enemys.back().get();
+            MoveableUnit* unit = team == PLAYER ? game.playerUnits.back().get() : game.enemyUnits.back().get();
             unit->nextRallyStage = 1;
             unit->deploymentReadyTime = game.gameTimeSeconds;
         }
@@ -227,15 +227,14 @@ namespace
 
     float remainingArmyValue(const Game& game, int team)
     {
-        const auto& roster = team == PLAYER ? game.myunits : game.enemys;
+        const auto& roster = team == PLAYER ? game.playerUnits : game.enemyUnits;
         float value = 0.f;
         for (const auto& unit : roster) {
             if (unit->Health <= 0 || !isTrainableUnit(unit->unitName)) {
                 continue;
             }
             const UnitDefinition& definition = unitDefinition(unit->unitName);
-            const float maxHealth = std::max(1.f, static_cast<float>(definition.maxHealth)
-                * game.unitHealthMultiplier(team, unit->unitName));
+            const float maxHealth = static_cast<float>(unit->maxHealth());
             value += static_cast<float>(definition.commandCost) * std::clamp(static_cast<float>(unit->Health) / maxHealth, 0.f, 1.f);
         }
         return value;
@@ -244,11 +243,9 @@ namespace
     BattleResult runBattle(Game& game, const ArmyPlan& mono, const ArmyPlan& mix, bool monoAsPlayer)
     {
         game.clear();
-        game.window.setVisible(false);
         game.externalAIControl = true;
         game.autoChooseRewards = true;
         game.debugLogging = false;
-        game.gameSceneState = SCENE_GAME;
         game.gameTimeSeconds = 720.f;
         clearArena(game);
 
@@ -261,13 +258,13 @@ namespace
         constexpr float dt = 0.25f;
         constexpr float maxSeconds = 150.f;
         float elapsed = 0.f;
-        while (elapsed < maxSeconds && !game.myunits.empty() && !game.enemys.empty()) {
+        while (elapsed < maxSeconds && !game.playerUnits.empty() && !game.enemyUnits.empty()) {
             game.advanceRealtime(dt);
             elapsed += dt;
         }
 
-        const bool playerAlive = !game.myunits.empty();
-        const bool aiAlive = !game.enemys.empty();
+        const bool playerAlive = !game.playerUnits.empty();
+        const bool aiAlive = !game.enemyUnits.empty();
         const bool playerWon = playerAlive && !aiAlive;
         const bool aiWon = aiAlive && !playerAlive;
         const bool monoWon = monoAsPlayer ? playerWon : aiWon;
@@ -279,17 +276,17 @@ namespace
     std::vector<std::pair<std::string, std::vector<int>>> mixedPatterns()
     {
         return {
-            {"core", {UName::INFANTARY, UName::SHOOTER, UName::INFANTARY, UName::SHOOTER, UName::CAVALRY}},
-            {"anti_swarm", {UName::SHOOTER, UName::SHOOTER, UName::INFANTARY, UName::SHOOTER, UName::CAVALRY}},
-            {"anti_marksman", {UName::CAVALRY, UName::CAVALRY, UName::INFANTARY, UName::GUARDIAN, UName::INFANTARY}},
-            {"anti_raider", {UName::INFANTARY, UName::INFANTARY, UName::INFANTARY, UName::SHOOTER, UName::GUARDIAN}},
+            {"core", {UName::INFANTRY, UName::SHOOTER, UName::INFANTRY, UName::SHOOTER, UName::CAVALRY}},
+            {"anti_swarm", {UName::SHOOTER, UName::SHOOTER, UName::INFANTRY, UName::SHOOTER, UName::CAVALRY}},
+            {"anti_marksman", {UName::CAVALRY, UName::CAVALRY, UName::INFANTRY, UName::GUARDIAN, UName::INFANTRY}},
+            {"anti_raider", {UName::INFANTRY, UName::INFANTRY, UName::INFANTRY, UName::SHOOTER, UName::GUARDIAN}},
         };
     }
 
     const char* counterMixForUnit(int unitType)
     {
         switch (unitType) {
-        case UName::INFANTARY:
+        case UName::INFANTRY:
             return "anti_swarm";
         case UName::SHOOTER:
             return "anti_marksman";
@@ -311,8 +308,8 @@ int main(int argc, char* argv[])
     constexpr float mixUpgradeShare = 0.15f;
 
     Game game;
+    game.turnBased = false;
     game.pathfinding.setExecutionMode(PathfindingService::ExecutionMode::Synchronous);
-    game.window.setVisible(false);
 
     if (csv) {
         std::cout << "budget,mono_unit,upgrade_share,mix,mirror,mono_spent,mix_spent,mono_won,draw,mono_value,mix_value,duration,mono_comp,mix_comp\n";

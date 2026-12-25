@@ -1,35 +1,27 @@
 #include "Game.h"
 #include "GameInternal.h"
-#include "AllUnit.h"
-#include "ArtAssets.h"
-#include "AutoCombat.h"
-#include "RealtimeConfig.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <deque>
 #include <iterator>
-#include <limits>
 #include <utility>
 
-using namespace sf;
-using namespace std;
 using namespace game_internal;
 
 namespace
 {
-    bool samePoint(Point a, Point b)
+    bool samePoint(GridCell a, GridCell b)
     {
         return a.x == b.x && a.y == b.y;
     }
 
-    bool isAdjacentCardinalStep(Point a, Point b)
+    bool isAdjacentCardinalStep(GridCell a, GridCell b)
     {
         return std::abs(a.x - b.x) + std::abs(a.y - b.y) == 1;
     }
 
-    bool trimPathToCurrent(std::deque<Point>& path, Point requestStart, Point current)
+    bool trimPathToCurrent(std::deque<GridCell>& path, GridCell requestStart, GridCell current)
     {
         while (!path.empty() && samePoint(path.front(), current)) {
             path.pop_front();
@@ -38,7 +30,7 @@ namespace
             return true;
         }
 
-        const auto currentInPath = std::find_if(path.begin(), path.end(), [current](Point point) {
+        const auto currentInPath = std::find_if(path.begin(), path.end(), [current](GridCell point) {
             return samePoint(point, current);
         });
         if (currentInPath != path.end()) {
@@ -55,12 +47,12 @@ namespace
 
 MoveableUnit* Game::findMoveableUnitById(int id)
 {
-    for (auto& unit : myunits) {
+    for (auto& unit : playerUnits) {
         if (unit->entityId == id) {
             return unit.get();
         }
     }
-    for (auto& unit : enemys) {
+    for (auto& unit : enemyUnits) {
         if (unit->entityId == id) {
             return unit.get();
         }
@@ -68,7 +60,15 @@ MoveableUnit* Game::findMoveableUnitById(int id)
     return nullptr;
 }
 
-void Game::requestPathForUnit(MoveableUnit& unit, Point goal)
+std::shared_ptr<const Astar::Maze> Game::pathSnapshot()
+{
+    // Buildings invalidate this snapshot. Moving units do not. Jobs already
+    // in flight retain their own view until the worker finishes.
+    if (!pathMap) pathMap=std::make_shared<const Astar::Maze>(maze);
+    return pathMap;
+}
+
+void Game::requestPathForUnit(MoveableUnit& unit, GridCell goal)
 {
     if (!isMapCell(unit.x, unit.y) || !isCellWalkableForUnit(goal.x, goal.y)) {
         return;
@@ -83,21 +83,16 @@ void Game::requestPathForUnit(MoveableUnit& unit, Point goal)
     request.requestId = nextPathRequestId++;
     request.generation = pathGeneration;
     request.ownerId = unit.entityId;
-    request.start = Point(unit.x, unit.y);
+    request.start = GridCell(unit.x, unit.y);
     request.goal = goal;
     request.allowDiagonal = false;
-    request.maze = maze;
-    // Unit bodies are deliberately not copied into the maze. The path worker
-    // should solve only stable terrain/building blockers; other soldiers move
-    // concurrently and may share cells for smoother large-army flow.
-    request.maze[request.start.y][request.start.x] = 0;
-    request.maze[goal.y][goal.x] = 0;
+    request.maze=pathSnapshot();
     unit.pendingPathRequest = request.requestId;
     unit.pendingPathGoal = goal;
     pathfinding.submit(std::move(request));
 }
 
-void Game::requestPathForWorker(Worker& worker, Point goal)
+void Game::requestPathForWorker(Worker& worker, GridCell goal)
 {
     if (!isMapCell(worker.point.x, worker.point.y) || !isCellWalkableForUnit(goal.x, goal.y)) {
         return;
@@ -113,9 +108,7 @@ void Game::requestPathForWorker(Worker& worker, Point goal)
     request.start = worker.point;
     request.goal = goal;
     request.allowDiagonal = false;
-    request.maze = maze;
-    request.maze[request.start.y][request.start.x] = 0;
-    request.maze[goal.y][goal.x] = 0;
+    request.maze=pathSnapshot();
     worker.pendingPathRequest = request.requestId;
     pathfinding.submit(std::move(request));
 }
@@ -131,7 +124,7 @@ void Game::applyPathResults()
             if (unit->pendingPathRequest == result.requestId) {
                 unit->pendingPathRequest = 0;
                 unit->pendingPathGoal = result.goal;
-                Point current(unit->x, unit->y);
+                GridCell current(unit->x, unit->y);
                 if (trimPathToCurrent(result.path, result.start, current)) {
                     unit->mypath = std::move(result.path);
                 }

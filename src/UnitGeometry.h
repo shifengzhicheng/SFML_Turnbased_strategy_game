@@ -13,23 +13,23 @@ namespace unit_geometry
         return unit.unitName == UName::BASE ? config::BaseFootprintSize : 1;
     }
 
-    inline Point closestFootprintCell(Point point, const Unit& unit)
+    inline GridCell closestFootprintCell(GridCell point, const Unit& unit)
     {
         const int size = footprintSize(unit);
-        return Point(
+        return GridCell(
             std::clamp(point.x, unit.x, unit.x + size - 1),
             std::clamp(point.y, unit.y, unit.y + size - 1));
     }
 
-    inline int distanceSquaredToFootprint(Point point, const Unit& unit)
+    inline int distanceSquaredToFootprint(GridCell point, const Unit& unit)
     {
-        const Point closest = closestFootprintCell(point, unit);
+        const GridCell closest = closestFootprintCell(point, unit);
         const int dx = point.x - closest.x;
         const int dy = point.y - closest.y;
         return dx * dx + dy * dy;
     }
 
-    inline bool isInAttackRange(Point attackerPoint, const Unit& target, int range)
+    inline bool isInAttackRange(GridCell attackerPoint, const Unit& target, int range)
     {
         if (range < 0) {
             return false;

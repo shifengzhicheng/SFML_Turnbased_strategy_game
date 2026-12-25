@@ -1,28 +1,14 @@
+#include <iostream>
 #include "Game.h"
 #include "SimulationRunner.h"
 
 #include <filesystem>
 
-namespace
-{
-    void switchToExecutableDirectory(int argc, char* argv[])
-    {
-        if (argc <= 0) {
-            return;
-        }
+int runWindow(Game&);
 
-        const auto executablePath = std::filesystem::weakly_canonical(argv[0]);
-        const auto executableDir = executablePath.parent_path();
-        if (!executableDir.empty()) {
-            std::filesystem::current_path(executableDir);
-        }
-    }
-}
-
-int main(int argc, char* argv[])
+int main(int argc, char* argv[]) try
 {
     const CliOptions options = parseCliOptions(argc, argv);
-    switchToExecutableDirectory(argc, argv);
 
     if (options.trainPolicies) {
         return runPolicyTrainingCommand(options);
@@ -31,7 +17,21 @@ int main(int argc, char* argv[])
         return runSimulationCommand(options);
     }
 
+    // Finder, a shell and an IDE can all start the game in different directories.
+    if (argc > 0) {
+        auto root = std::filesystem::weakly_canonical(argv[0]).parent_path();
+#ifdef __APPLE__
+        root = root.parent_path() / "Resources";
+#endif
+        std::filesystem::current_path(root);
+    }
     Game game;
-    game.run();
-    return 0;
+    game.quickMatch = options.quickMatch;
+    game.easyAI = true; // First launch uses the relaxed opponent. O toggles standard play.
+    return runWindow(game);
+}
+catch (const std::exception& error)
+{
+    std::cerr << error.what() << '\n';
+    return 1;
 }

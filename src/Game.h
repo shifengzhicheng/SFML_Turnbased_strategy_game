@@ -1,70 +1,89 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstddef>
-#include <iostream>
 #include <list>
 #include <memory>
 #include <random>
 #include <string>
 #include <vector>
-#include "SFML/Graphics.hpp"
-#include "SFML/Window.hpp"
-#include "SFML/System.hpp"
+#include <SFML/Window/Event.hpp>
 #include "AllUnit.h"
 #include "Tile.h"
-#include "Button.h"
 #include "Map.h"
 #include "Effects.h"
+#include "Tactics.h"
 #include "Config.h"
 #include "GameTypes.h"
 #include "RealtimeConfig.h"
 #include "AIController.h"
 #include "Building.h"
 #include "PathfindingService.h"
-#include "ResourceNode.h"
 #include "Worker.h"
 #include "UnitUpgradeState.h"
+#include "StrategicSystems.h"
 
 class Game
 {
 public:
-    sf::Text Globle_text;
-    bool gameWin;
-
+    bool turnBased = true;
+    tactics::Battle battle;
+    bool audioEnabled = true;
+    enum class Cue { None, Order, Turn };
+    Cue cue = Cue::None;
+    bool gameWin = false;
     mapgenerator gm;
+    static constexpr int horizontalTiles = config::MapTilesX;
+    unsigned terrainVersion = 0;
+    sf::Vector2i cursor{-1, -1};
+    sf::Vector2i pressedAt{-1, -1};
+    std::string notice;
+    float noticeUntil = 0.f;
+    int speed = 1;
+    bool showDrill = true;
+    bool quitConfirmVisible = false;
 
-    sf::Font myfont;
+    std::unique_ptr<Headquarters> Base_red;
+    std::unique_ptr<Headquarters> Base_blue;
 
-    sf::Clock realtimeFrameClock;
+    GridCell Red_baseP;
+    GridCell Blue_baseP;
 
-    Unit* MosOnUnit;
-
-    int horizontalTiles;
-    
-
-    std::unique_ptr<DisMoveableUnit> Base_red;
-
-    std::unique_ptr<DisMoveableUnit> Base_blue;
-
-    Point Red_baseP;
-
-    Point Blue_baseP;
-
-    std::list<std::unique_ptr<MoveableUnit>> myunits;
-
-    std::list<std::unique_ptr<MoveableUnit>> enemys;
+    std::list<std::unique_ptr<MoveableUnit>> playerUnits;
+    std::list<std::unique_ptr<MoveableUnit>> enemyUnits;
     std::vector<Worker> workers;
     std::vector<Building> buildings;
 
     Effects effects;
-    std::vector<ResourceNode> resources;
+    std::array<int, 2> reserveType{};
+    std::array<float, 2> reserveCooldown{};
+    std::array<float, 2> transferCooldown{};
+    int playerReserves = 0;
+    float bestLinkSeconds = 0.f;
+    struct LaneRelay {
+        GridCell point{};
+        strategy::RelayState state;
+    };
+    std::array<LaneRelay, lane::Count> laneRelays{};
+    std::array<float, 2> surgeCooldown{};
+    std::array<float, 2> surgeRemaining{};
+    std::array<int, 2> surgeLane{{-1, -1}};
     int playerCommand = config::StartingCommand;
     int aiCommand = config::StartingCommand;
+    std::array<std::array<bool, lane::Count>, 2> guardRelay{};
+    strategy::SignalLink signalLink;
+    bool wonByLink = false;
+    float linkOpensIn() const { return quickMatch ? 0.f : std::max(0.f, strategy::StandardLinkStart - gameTimeSeconds); }
+    bool helpVisible = false;
     bool tutorialVisible = false;
+    int tutorialStep = 0;
+    bool gamePaused = false;
+    bool restartConfirmVisible = false;
     bool debugLogging = false;
     bool externalAIControl = false;
-    float playerIncomeTimer = 0.f;
-    float aiIncomeTimer = 0.f;
+    bool quickMatch = false;
+    bool easyAI = false;
+    float incomeTimer = 0.f;
     float playerBaseAttackTimer = 0.f;
     float aiBaseAttackTimer = 0.f;
     float playerBaseShieldTimer = 0.f;
@@ -88,7 +107,6 @@ public:
     int playerEconomyLevel = 0;
     int aiEconomyLevel = 0;
     bool perkOverlayVisible = false;
-    int hoveredRewardChoice = -1;
     bool autoChooseRewards = false;
     int rewardSequence = 0;
     bool rewardChoicesGenerated = false;
@@ -97,6 +115,9 @@ public:
     std::mt19937 rewardRng{0xC0FFEEu};
     int playerRewardRerolls = 0;
     int playerSelectedLane = lane::Mid;
+    int playerRelayCaptures = 0;
+    int playerSurgesUsed = 0;
+    int playerUnitsQueued = 0;
     int aiSelectedLane = lane::Mid;
     std::array<int, perk::Count> playerPerkLevels{};
     std::array<int, perk::Count> aiPerkLevels{};
@@ -104,91 +125,41 @@ public:
     UnitMasteryState playerMastery;
     UnitMasteryState aiMastery;
 
-    sf::Texture tStartBtnNormal, tStartBtnHover, tStartBtnClick;
-    sf::Texture tStartHelpNormal, tStartHelpHover, tStartHelpClick;
-    sf::Texture tOverBtnNormal, tOverBtnHover, tOverBtnClick;
-    Button startBtn, startHelpBtn;
-    Button inf, cav, sho, siegeBtn, guardianBtn;
-    Button upgradeBtn;
-    Button economyBtn;
-    Button barracksBtn;
-    Button helpBtn;
-    Button towerBtn;
-    Button endGame;
-    sf::Texture tinf, tinfHover, tinfClick;
-    sf::Texture tcav, tcavHover, tcavClick;
-    sf::Texture tsho, tshoHover, tshoClick;
-    sf::Texture tSiege, tSiegeHover, tSiegeClick;
-    sf::Texture tGuardian, tGuardianHover, tGuardianClick;
-    sf::Texture tUpgrade, tUpgradeHover, tUpgradeClick;
-    sf::Texture tEconomy, tEconomyHover, tEconomyClick;
-    sf::Texture tBarracks, tBarracksHover, tBarracksClick;
-    sf::Texture tHelp, tHelpHover, tHelpClick;
-    sf::Texture tTower, tTowerHover, tTowerClick;
-    sf::RectangleShape sidePanel;
-    sf::Text panelTitle;
-    sf::Text economyLabel;
-
     Game();
-    ~Game();
-    
+    void startMatch();
+    bool deployReserve(int team, int laneIndex);
+    bool transferLane(int team, int destination);
+    int laneStrength(int team, int laneIndex) const;
+    void issueOrder(const GameOperation& order);
+    void input(sf::Vector2i mouse, const sf::Event& event);
 
-    sf::RenderWindow window;
-    sf::RenderTarget* renderTargetOverride = nullptr;
-
-    void loadpic();
-
-    std::vector<std::vector<int> > maze;
+    std::vector<std::vector<int>> maze;
     std::vector<MapPos> tiles;
 
-    int gameSceneState;
-    bool gameOver;
+    int gameSceneState = SCENE_START;
+    bool gameOver = false;
 
-    void Initial();
-
-    void loadMediaData();
-
-    void logicBeforeDraw();
+    void advanceBattle(float dt);
     void updateRealtime(float dt);
-    void advanceRealtime(float elapsedSeconds);
+    void advanceRealtime(float elapsedSeconds, bool continueAfterMatch = false);
     void updateRealtimeEconomy(float dt);
     void updateDebugSummary(float dt);
-    void updateTimedRewards();
+    void initializeRelays();
+    void updateStrategicSystems(float dt);
+    int heldRelayCount(int team) const;
+    bool isSurgeActive(int team, int laneIndex) const;
+    float surgeDamageMultiplier(int team, int laneIndex) const;
+    bool canTriggerSurge(int team, int laneIndex) const;
+    bool triggerSurge(int team, int laneIndex);
 
-    void run();
-    void startInput(sf::Vector2i mousePosition, sf::Event event);
-
-    void GameInput(sf::Vector2i mousePos, sf::Event event);
-
-    void Draw();
-    void Draw(sf::RenderTarget& target);
-    sf::RenderTarget& renderTarget();
-    const sf::RenderTarget& renderTarget() const;
-    sf::View logicalView(sf::Vector2f offset = sf::Vector2f()) const;
-    sf::Vector2i logicalMousePosition(sf::Vector2i windowPixel) const;
-    void DrawSidePanel();
-    void DrawSidePanel(sf::RenderTarget& target);
+    void startInput(sf::Vector2i mouse, const sf::Event& event);
+    void battleInput(sf::Vector2i mouse, const sf::Event& event);
     void paintLanePathTiles();
-    void drawLaneGuides();
-    void drawGridOverlay();
-    void drawResourceNodes();
-    void drawResourceNode(const ResourceNode& node);
-    void drawBuildings();
-    void drawWorkers();
-    void drawWorkerSprite(const Worker& workerUnit);
-    void drawTutorialOverlay();
-    void drawRewardOverlay();
-    void addAttackEffect(sf::Vector2f start, sf::Vector2f end, sf::Color color,
-                         AttackEffectStyle style = AttackEffectStyle::Beam);
-    void addUnitAttackEffect(int unitName, sf::Vector2f start, sf::Vector2f end, sf::Color color);
-    void addFloatingText(sf::Vector2f position, const std::string& value, sf::Color color, unsigned int size = 15);
-    void startScreenShake(float durationSeconds, float intensity);
-    sf::Vector2f currentShakeOffset() const;
-    void handleBuildButtons(sf::Vector2i mousePos, sf::Event event);
-    void handleRewardInput(sf::Vector2i mousePos, sf::Event event);
-    bool handleLaneInput(sf::Vector2i mousePos, sf::Event event);
-    void clearSelection();
-    void selectOnly(Unit* unit);
+    void refreshFieldDrill();
+    bool battleClockRunning() const;
+    void addFloatingText(sf::Vector2f position, const std::string& value, sf::Color color,
+                         unsigned int size = 15, float delay = 0.f);
+    bool handleLaneInput(sf::Vector2i mouse, const sf::Event& event);
     void syncMazeFromTiles();
     void setTileID(int x, int y, tile::ID id);
     bool isBlockingTile(tile::ID id) const;
@@ -196,15 +167,14 @@ public:
     bool isCellWalkableForUnit(int x, int y) const;
     bool isCellReservedForSpawn(int x, int y) const;
     bool isBuildableCell(int x, int y) const;
-    bool isBuildSiteInInfluence(int team, Point point, int type) const;
-    bool hasLineOfSight(Point from, Point to) const;
-    bool hasLineOfSightForTower(Point from, Point to, int towerTeam) const;
-    bool canUnitStepInto(const MoveableUnit& unit, Point point) const;
-    
+    bool isBuildSiteInInfluence(int team, GridCell point) const;
+    bool hasLineOfSight(GridCell from, GridCell to) const;
+    bool hasLineOfSightForTower(GridCell from, GridCell to, int towerTeam) const;
+    bool canUnitStepInto(const MoveableUnit& unit, GridCell point) const;
+
     void clear();
 
     void setBase();
-    void placeResourceNodes();
     void updateWorkers(float dt);
     void updateProduction(float dt);
     void updateDefenseTowers(float dt);
@@ -221,12 +191,12 @@ public:
     int totalBuildingCount(int team, int type) const;
     int buildingCap(int team, int type) const;
     int upgradeCostForNextLevel(int team) const;
-    int unitsNearPoint(int team, Point point, int radius) const;
+    int unitsNearPoint(int team, GridCell point, int radius) const;
     int commandForTeam(int team) const;
     float damageMultiplier(int team) const;
     float unitDamageMultiplier(int team, int unitName) const;
+    int unitMaxHealth(int team, int unitName) const;
     float unitHealthMultiplier(int team, int unitName) const;
-    float unitAttackCooldownMultiplier(int team, int unitName) const;
     float unitBuildingDamageMultiplier(int team, int unitName) const;
     float unitDamageTakenMultiplier(int team, int unitName) const;
     float cavalryChargeDamageMultiplier(int team) const;
@@ -243,6 +213,8 @@ public:
     float baseDamageTakenMultiplier(int attackerUnitName, int defenderTeam) const;
     float structureDamageEscalation() const;
     bool finalAssaultActive() const;
+    float escalationStartSeconds() const;
+    float finalAssaultStartSeconds() const;
     float finalAssaultMoveStepMultiplier() const;
     float finalAssaultAttackCooldownMultiplier() const;
     float baseShieldSecondsForTeam(int team) const;
@@ -250,29 +222,23 @@ public:
     float miningIncomeMultiplier(int team) const;
     int defenseTowerRange(int team) const;
     int selectedLaneForTeam(int team) const;
-    Point laneWaypoint(int team, int laneIndex, int stage) const;
-    Point laneRallyPoint(int team, int laneIndex, int stage) const;
-    Point laneDefensePoint(int team, int laneIndex) const;
+    GridCell laneWaypoint(int team, int laneIndex, int stage) const;
+    GridCell laneRallyPoint(int team, int laneIndex, int stage) const;
+    GridCell laneDefensePoint(int team, int laneIndex) const;
     bool hasUnitCapacity(int team) const;
-    bool hasSpawnTile(int team) const;
     bool isUnitUnlocked(int team, int name) const;
     bool canQueueUnit(int team, int name) const;
     bool enqueueUnit(int team, int name);
     bool executeOperation(int team, const GameOperation& operation);
-    std::size_t executeOperations(int team, const std::vector<GameOperation>& operations);
     std::string describeOperation(const GameOperation& operation) const;
     bool upgradeTeam(int team);
     bool upgradeEconomy(int team);
     void syncWorkersForEconomy(int team);
-    void awardKillBounty(int receiverTeam, int defeatedUnitName, Point point);
-    bool requestBuildBarracks(int team, Point point);
-    bool requestBuildTower(int team, Point point);
-    bool requestAutoBuildBarracks(int team);
-    bool requestAutoBuildTower(int team);
+    void awardKillBounty(int receiverTeam, int defeatedUnitName, GridCell point, float delay = 0.f);
     bool canRebuildLane(int team, int laneIndex) const;
-    Point findAutoBuildSite(int team, int type, int laneIndex) const;
+    GridCell findAutoBuildSite(int team, int type, int laneIndex) const;
     Building* chooseBuildingTarget(MoveableUnit& unit);
-    Point chooseStrategicRallyPoint(MoveableUnit& unit);
+    GridCell chooseStrategicRallyPoint(MoveableUnit& unit);
     bool canAttackBuilding(const MoveableUnit& unit, const Building& building) const;
     void autoAttackBuilding(MoveableUnit& unit, Building& building);
     void applyStructureLossRelief(const Building& destroyed);
@@ -288,38 +254,31 @@ public:
     void assignWorkers();
     int workerCount(int team) const;
     int assignedWorkerCount(int buildingId) const;
-    Worker* findAvailableWorker(int team);
     Worker* findIdleWorker(int team);
     Worker* findWorkerById(int id);
     Building* findBuildingById(int id);
-    const Building* findBuildingById(int id) const;
     void assignWorkerToBuilding(Worker& worker, Building& building);
-    void updateWorkerTravel(Worker& worker, Point target, float dt);
-    Point workerSpawnPoint(int team) const;
-    Point findBuildStandPoint(const Building& building) const;
-    Point findAttackStandPoint(const MoveableUnit& unit, const Building& building) const;
-    Point findBuildableNear(Point anchor, int radius) const;
-    Point findSpawnPointAround(Point anchor) const;
+    void updateWorkerTravel(Worker& worker, GridCell target, float dt);
+    GridCell workerSpawnPoint(int team) const;
+    GridCell findBuildStandPoint(const Building& building) const;
+    GridCell findAttackStandPoint(const MoveableUnit& unit, const Building& building) const;
+    GridCell findSpawnPointAround(GridCell anchor) const;
     void createStartingWorkers();
-    void createWorker(int team, Point point);
+    void createWorker(int team, GridCell point);
     bool createUnit(int team, int name, int x, int y, int laneIndex = lane::Mid);
     bool canCreateUnitAt(int team, int name, int x, int y) const;
-    std::string spawnBlockReason(int team, int name) const;
-    bool canSpawnUnit(int team, int name) const;
-    bool spendCommand(int team, int name);
     void addTurnIncome(int team);
+    int unitsInCommandZone(int attackingTeam) const;
     void applyCommandZonePressure(int attackingTeam);
     MoveableUnit* findMoveableUnitById(int id);
-    void requestPathForUnit(MoveableUnit& unit, Point goal);
-    void requestPathForWorker(Worker& worker, Point goal);
+    void requestPathForUnit(MoveableUnit& unit, GridCell goal);
+    void requestPathForWorker(Worker& worker, GridCell goal);
     void applyPathResults();
 
-    int indexAt(sf::Vector2f position);
+    bool spawnUnit(int team, int name, int x, int y);
 
-    void Input();
-
-    void overinput(sf::Vector2i mousePos, sf::Event event);
-    
-    bool spawnUnit(int team,int name, int x, int y);
-    
+private:
+    std::shared_ptr<const Astar::Maze> pathMap;
+    std::shared_ptr<const Astar::Maze> pathSnapshot();
+    bool requestBuilding(int team, int type, GridCell site, bool starting = false);
 };

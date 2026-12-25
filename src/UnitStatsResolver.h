@@ -20,7 +20,6 @@ struct UnitComputedStats
     int attackRange = 0;
     float damageMultiplier = 1.f;
     float healthMultiplier = 1.f;
-    float attackCooldownMultiplier = 1.f;
     float buildingDamageMultiplier = 1.f;
 };
 

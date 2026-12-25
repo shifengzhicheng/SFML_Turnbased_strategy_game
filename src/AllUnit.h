@@ -1,137 +1,77 @@
 #pragma once
-#include <SFML/Graphics.hpp>
-#include <deque>
-#include <iostream>
-#include <memory>
+
 #include "Action.h"
-#include "Point.h"
+#include "GridCell.h"
+#include <SFML/System/Vector2.hpp>
+#include <deque>
+#include <memory>
 
 class Game;
-class Attacker;
 struct UnitDefinition;
-namespace UState {
-	enum UnitState {
-		UNITNORMAL, UNITCLICK, MOVING, FIGHTBACK, ATTACKING
-	};
-}
-namespace UName {
-	enum UnitName {
-		SHOOTER, INFANTARY, CAVALRY, SIEGE, GUARDIAN, BASE
-	};
-}
-struct defaultInfo
-{
-	int Health = 0;
-};
-class Unit :public sf::Sprite
+
+namespace UState { enum UnitState { UNITNORMAL, MOVING }; }
+namespace UName { enum UnitName { SHOOTER, INFANTRY, CAVALRY, SIEGE, GUARDIAN, BASE }; }
+
+// A unit has no GPU resources. The renderer samples its animation at simulation time.
+class Unit
 {
 protected:
-	Game* mygame;
-	bool mousePosinMyRange(sf::Vector2i mousePos);
-	bool flashing = false;
-	float flashSeconds = 0.f;
-	sf::Color flashColor = sf::Color::White;
-	sf::Clock flashClock;
-	bool actionAnimating = false;
-	float actionSeconds = 0.f;
-	sf::Vector2f actionDirection;
-	sf::Clock actionClock;
-	sf::Clock visualClock;
-	sf::Vector2f actionOffset(float distance);
-public:
-	
-	int UnitState;
-	int x;
-	int y;
-	int myteam;
-	int Health;
-	int entityId = 0;
-		sf::Text UnitText;
-	int unitName = UName::BASE;
-	virtual ~Unit() = default;
-	virtual void updatemystate()=0;
-	void playFlash(sf::Color color, float seconds);
-	void playAction(sf::Vector2f direction, float seconds);
-	void updateFlash();
-	void setState(int state);
-	void checkHover(sf::Vector2i, sf::Event);
+    Game* mygame;
 
+public:
+    Unit(int team, int column, int row, Game* game)
+        : mygame(game), x(column), y(row), myteam(team) {}
+    virtual ~Unit() = default;
+    int UnitState = UState::UNITNORMAL;
+    int x, y, myteam;
+    int Health = 0;
+    int entityId = 0;
+    int unitName = UName::BASE;
+    sf::Color flashColor = sf::Color::White;
+    float flashEnd = 0.f;
+    void playFlash(sf::Color color, float seconds);
 };
+
 class MoveableUnit : public Unit
 {
-
-protected:
-
-	defaultInfo myinfo;
-	std::unique_ptr<Attacker> attackmethod;
-	void configureFromDefinition(const UnitDefinition& definition);
+    int maximumHealth;
+    Attacker attackmethod;
 
 public:
-	bool isBlocked(Point p);
+    MoveableUnit(int team, int column, int row, Game* game, const UnitDefinition& definition);
+    int laneIndex = 1;
+    float realtimeMoveTimer = 0.f;
+    float realtimeAttackTimer = 0.f;
+    float realtimePathTimer = 0.f;
+    int pendingPathRequest = 0;
+    GridCell pendingPathGoal;
+    int nextRallyStage = 0;
+    int aggroTargetId = 0;
+    float aggroSeconds = 0.f;
+    float stationarySeconds = 0.f;
+    int tilesMovedSinceAttack = 0;
+    float deploymentReadyTime = 0.f;
+    GridCell previousCell;
+    float lastMoveTime = -1.f;
+    float strideSeconds = 0.f;
+    std::deque<GridCell> mypath;
 
-	int laneIndex = 1;
-	float realtimeMoveTimer = 0.f;
-	float realtimeAttackTimer = 0.f;
-	float realtimePathTimer = 0.f;
-	int pendingPathRequest = 0;
-	Point pendingPathGoal;
-	int nextRallyStage = 0;
-		int aggroTargetId = 0;
-		float aggroSeconds = 0.f;
-		float stationarySeconds = 0.f;
-		int tilesMovedSinceAttack = 0;
-		float deploymentReadyTime = 0.f;
-
-	std::deque<Point> mypath;
-
-	MoveableUnit(int _team, int _x, int _y, Game* _mygame);
-	bool isdead();
-	virtual void move(Point p);
-	virtual void updatemystate();
-		int myattack();
-		int maxHealth() const;
-		int myAttackRange() const;
-	void scaleMaxHealth(float multiplier);
-	float realtimeMoveStepSeconds() const;
-	float realtimeAttackCooldownSeconds() const;
-	void rememberAttacker(const MoveableUnit& attacker);
-	void clearAggro();
-	bool canAutoAttack(Unit* target);
-	void autoAttack(Unit* target);
+    bool isdead() const { return Health <= 0; }
+    void move(GridCell p);
+    int myattack() const { return attackmethod.damage; }
+    int maxHealth() const { return maximumHealth; }
+    int myAttackRange() const;
+    void refreshMaxHealth();
+    float realtimeMoveStepSeconds() const;
+    float realtimeAttackCooldownSeconds() const;
+    void rememberAttacker(const MoveableUnit& attacker);
+    void clearAggro();
+    bool canAutoAttack(Unit* target);
+    void autoAttack(Unit* target);
 };
-class DisMoveableUnit : public Unit
-{
-	bool indanger;
 
-public:
-	DisMoveableUnit(int _x, int _y, int _team, Game* _game);
-
-	void checkMouse(sf::Vector2i mousePos, sf::Event event);
-
-	void updatemystate();
-};
-class Shooter :public MoveableUnit
+class Headquarters : public Unit
 {
 public:
-	Shooter(int _team, int _x, int _y, Game* _mygame);
-};
-class Cavalry : public MoveableUnit
-{
-public:
-	Cavalry(int _team, int _x, int _y, Game* _mygame);
-};
-class Infantry : public MoveableUnit
-{
-public:
-	Infantry(int _team, int _x, int _y, Game* _mygame);
-};
-class Siege : public MoveableUnit
-{
-public:
-	Siege(int _team, int _x, int _y, Game* _mygame);
-};
-class Guardian : public MoveableUnit
-{
-public:
-	Guardian(int _team, int _x, int _y, Game* _mygame);
+    Headquarters(int column, int row, int team, Game* game);
 };

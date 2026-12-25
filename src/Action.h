@@ -5,21 +5,17 @@ class Unit;
 class MoveableUnit;
 class Game;
 
-// Base class for all attack behaviors.
+// Resolves attacks against a unit or the nearest cell of a headquarters.
 class Attacker
 {
-protected:
-	Game* mygame;
+    Game* mygame;
 
 public:
-	int damage = 0;
-	int range = 0;
-	Attacker(Game* _game, int baseDamage, int attackRange)
-		: mygame(_game), damage(baseDamage), range(attackRange)
-	{
-	}
-	virtual ~Attacker() = default;
-	virtual void Attack(MoveableUnit* me, Unit* u);
-	virtual bool isInMyAttackRange(MoveableUnit*, Unit*);
-	virtual void drawAttackline(MoveableUnit*, Unit*, sf::Color);
+    int damage = 0;
+    Attacker(Game* game, int baseDamage)
+        : mygame(game), damage(baseDamage)
+    {
+    }
+    void Attack(MoveableUnit* me, Unit* u);
+    bool isInMyAttackRange(MoveableUnit*, Unit*);
 };
